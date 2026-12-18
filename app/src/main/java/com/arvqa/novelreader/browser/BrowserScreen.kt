@@ -1,23 +1,30 @@
 package com.arvqa.novelreader.browser
 
 import android.annotation.SuppressLint
+import android.net.Uri
 import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -27,14 +34,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.arvqa.novelreader.R
 import com.arvqa.novelreader.adblock.FilterEngine
+import com.arvqa.novelreader.data.AppDatabase
+import com.arvqa.novelreader.data.Bookmark
+import com.arvqa.novelreader.data.ChapterProgress
+import com.arvqa.novelreader.data.normalizeUrl
 import com.arvqa.novelreader.extract.Chapter
 import com.arvqa.novelreader.extract.ChapterExtractor
 import com.arvqa.novelreader.extract.ExtractionResult
+import com.arvqa.novelreader.library.LibraryScreen
 import com.arvqa.novelreader.reader.ReaderScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -47,19 +61,32 @@ import org.json.JSONTokener
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun BrowserScreen(filterEngine: FilterEngine?, modifier: Modifier = Modifier) {
+fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: Modifier = Modifier) {
+    val progress = database.chapterProgress()
     var address by rememberSaveable { mutableStateOf("") }
     var canGoBack by remember { mutableStateOf(false) }
+    var canGoForward by remember { mutableStateOf(false) }
+    var pageUrl by rememberSaveable { mutableStateOf("") }
+    var showLibrary by remember { mutableStateOf(false) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var client by remember { mutableStateOf<CleanWebViewClient?>(null) }
     var mode by rememberSaveable { mutableStateOf(BrowseMode.Clean) }
     var showModes by remember { mutableStateOf(false) }
     // Reader Mode is open while chapter is set; mode stays the web mode underneath it.
     var chapter by remember { mutableStateOf<Chapter?>(null) }
+    var startParagraph by remember { mutableIntStateOf(0) }
     var loadingChapter by remember { mutableStateOf(false) }
     var readAfterLoad by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val pageKey = normalizeUrl(pageUrl)
+    val bookmarked by remember(pageKey) { database.bookmarks().isSaved(pageKey) }.collectAsState(false)
+
+    /** Opens [url] from the app's own UI, which counts as a user navigation. */
+    fun load(url: String) {
+        client?.userNavigated()
+        webView?.loadUrl(url)
+    }
 
     /** Extracts the chapter from the page as rendered, without fetching it again. */
     fun openReader() {
@@ -71,8 +98,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, modifier: Modifier = Modifier) {
             scope.launch {
                 val result = html?.let { withContext(Dispatchers.Default) { ChapterExtractor.extract(it, url) } }
                     ?: ExtractionResult.Failed("This page has no content yet")
-                loadingChapter = false
-                chapter = when (result) {
+                val extracted = when (result) {
                     is ExtractionResult.Success -> result.chapter
                     is ExtractionResult.LowConfidence -> result.chapter
                     is ExtractionResult.Failed -> {
@@ -80,6 +106,9 @@ fun BrowserScreen(filterEngine: FilterEngine?, modifier: Modifier = Modifier) {
                         null
                     }
                 }
+                startParagraph = extracted?.let { progress.get(normalizeUrl(it.url))?.paragraphIndex } ?: 0
+                loadingChapter = false
+                chapter = extracted
             }
         }
     }
@@ -94,56 +123,104 @@ fun BrowserScreen(filterEngine: FilterEngine?, modifier: Modifier = Modifier) {
                 shape = RoundedCornerShape(50),
                 colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = {
-                    client?.userNavigated()
-                    webView?.loadUrl(toUrl(address))
-                }),
+                keyboardActions = KeyboardActions(onGo = { load(toUrl(address)) }),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             )
             BrowseModeChip(mode, onClick = { showModes = true }, Modifier.padding(horizontal = 12.dp))
-            if (filterEngine == null) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            } else {
-                AndroidView(
-                    factory = { context ->
-                        WebView(context).apply {
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.setSupportMultipleWindows(true)
-                            val pageClient = CleanWebViewClient(filterEngine) { url, back ->
-                                address = url
-                                canGoBack = back
-                            }
-                            pageClient.filtering = mode == BrowseMode.Clean
-                            pageClient.onPageFinished = {
-                                if (readAfterLoad) {
-                                    readAfterLoad = false
-                                    openReader()
+            Box(Modifier.weight(1f)) {
+                if (filterEngine == null) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                } else {
+                    AndroidView(
+                        factory = { context ->
+                            WebView(context).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.setSupportMultipleWindows(true)
+                                val pageClient = CleanWebViewClient(filterEngine) { url, back ->
+                                    address = url
+                                    pageUrl = url
+                                    canGoBack = back
+                                    canGoForward = this.canGoForward()
                                 }
+                                pageClient.filtering = mode == BrowseMode.Clean
+                                pageClient.onPageFinished = {
+                                    if (readAfterLoad) {
+                                        readAfterLoad = false
+                                        openReader()
+                                    }
+                                }
+                                webViewClient = pageClient
+                                webChromeClient = PopupChromeClient { pageClient.filtering }
+                                installCosmeticFilter(this, filterEngine) { pageClient.filtering }
+                                client = pageClient
+                                webView = this
                             }
-                            webViewClient = pageClient
-                            webChromeClient = PopupChromeClient { pageClient.filtering }
-                            installCosmeticFilter(this, filterEngine) { pageClient.filtering }
-                            client = pageClient
-                            webView = this
-                        }
-                    },
-                    onRelease = { it.destroy() },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                        },
+                        onRelease = { it.destroy() },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
+            BottomBar(
+                canGoBack = canGoBack,
+                canGoForward = canGoForward,
+                bookmarked = bookmarked,
+                onBack = { webView?.goBack() },
+                onForward = { webView?.goForward() },
+                onBookmark = {
+                    scope.launch {
+                        if (bookmarked) {
+                            database.bookmarks().delete(pageKey)
+                        } else if (pageUrl.isNotEmpty()) {
+                            database.bookmarks().save(Bookmark(pageKey, pageUrl, webView?.title, System.currentTimeMillis()))
+                        }
+                    }
+                },
+                onLibrary = { showLibrary = true },
+            )
         }
         chapter?.let { current ->
             ReaderScreen(
                 chapter = current,
                 loading = loadingChapter,
+                startParagraph = startParagraph,
+                onProgress = { paragraph, percent ->
+                    scope.launch {
+                        progress.save(
+                            ChapterProgress(
+                                chapterUrl = normalizeUrl(current.url),
+                                siteDomain = Uri.parse(current.url).host.orEmpty(),
+                                novelTitle = current.novelTitle,
+                                chapterTitle = current.chapterTitle,
+                                paragraphIndex = paragraph,
+                                percent = percent,
+                                updatedAt = System.currentTimeMillis(),
+                            ),
+                        )
+                    }
+                },
                 onBack = { chapter = null },
                 onOpen = { url ->
                     readAfterLoad = true
                     loadingChapter = true
-                    client?.userNavigated()
-                    webView?.loadUrl(url)
+                    load(url)
                 },
+            )
+        }
+        if (showLibrary) {
+            LibraryScreen(
+                database = database,
+                onContinue = { url ->
+                    showLibrary = false
+                    readAfterLoad = true
+                    load(url)
+                },
+                onOpen = { url ->
+                    showLibrary = false
+                    load(url)
+                },
+                onBack = { showLibrary = false },
             )
         }
     }
@@ -165,6 +242,37 @@ fun BrowserScreen(filterEngine: FilterEngine?, modifier: Modifier = Modifier) {
     }
     BackHandler(enabled = canGoBack) { webView?.goBack() }
     BackHandler(enabled = chapter != null) { chapter = null }
+    BackHandler(enabled = showLibrary) { showLibrary = false }
+}
+
+/** Back, Forward, Bookmark and Library, as in the mockup's Clean Web screen. */
+@Composable
+private fun BottomBar(
+    canGoBack: Boolean,
+    canGoForward: Boolean,
+    bookmarked: Boolean,
+    onBack: () -> Unit,
+    onForward: () -> Unit,
+    onBookmark: () -> Unit,
+    onLibrary: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+        IconButton(onClick = onBack, enabled = canGoBack) {
+            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+        }
+        IconButton(onClick = onForward, enabled = canGoForward) {
+            Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = "Forward")
+        }
+        IconButton(onClick = onBookmark) {
+            Icon(
+                painterResource(if (bookmarked) R.drawable.ic_bookmark else R.drawable.ic_bookmark_border),
+                contentDescription = if (bookmarked) "Remove bookmark" else "Bookmark this page",
+            )
+        }
+        IconButton(onClick = onLibrary) {
+            Icon(painterResource(R.drawable.ic_library), contentDescription = "Library")
+        }
+    }
 }
 
 /** Adds https:// when the user types a bare host. */

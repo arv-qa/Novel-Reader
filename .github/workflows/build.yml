@@ -37,3 +37,8 @@ jobs:
         with:
           name: novelreader-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+      # The Room schema a build exports, to check in before the next schema change.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: room-schemas
+          path: app/schemas

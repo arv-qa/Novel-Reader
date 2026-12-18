@@ -4,8 +4,10 @@ import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.room.Room
 import com.arvqa.novelreader.adblock.AdblockRustEngine
 import com.arvqa.novelreader.adblock.FilterEngine
+import com.arvqa.novelreader.data.AppDatabase
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -13,6 +15,8 @@ class NovelReaderApp : Application() {
     /** Null until the filter engine has loaded on a background thread. */
     var filterEngine by mutableStateOf<FilterEngine?>(null)
         private set
+
+    val database by lazy { Room.databaseBuilder(this, AppDatabase::class.java, "novelreader.db").build() }
 
     override fun onCreate() {
         super.onCreate()

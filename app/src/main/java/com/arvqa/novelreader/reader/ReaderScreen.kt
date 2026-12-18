@@ -20,9 +20,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -36,6 +38,8 @@ import androidx.compose.ui.unit.sp
 import com.arvqa.novelreader.R
 import com.arvqa.novelreader.extract.Chapter
 import com.arvqa.novelreader.extract.ReaderBlock
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 // Sepia reading colours from the mockup.
 private val Paper = Color(0xFFF7EEDF)
@@ -43,21 +47,36 @@ private val Ink = Color(0xFF3B2F25)
 private val Muted = Color(0xFFE9DCC6)
 private val Accent = Color(0xFF5E7B57)
 
-/** A chapter as plain serif text, with Previous and Next at the bottom, like the mockup's Reader Mode. */
+/**
+ * A chapter as plain serif text, with Previous and Next at the bottom, like the mockup's
+ * Reader Mode. Opens at [startParagraph] and reports the paragraph at the top as the
+ * reader scrolls.
+ */
 @Composable
 fun ReaderScreen(
     chapter: Chapter,
     loading: Boolean,
+    startParagraph: Int,
+    onProgress: (paragraph: Int, percent: Float) -> Unit,
     onBack: () -> Unit,
     onOpen: (url: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val listState = remember(chapter.url) { LazyListState() }
+    // Title items come before the paragraphs in the list.
+    val titleItems = listOfNotNull(chapter.novelTitle, chapter.chapterTitle).size
+    val listState = remember(chapter.url) { LazyListState(firstVisibleItemIndex = titleItems + startParagraph) }
     val progress by remember(listState) {
         derivedStateOf {
             val info = listState.layoutInfo
             val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
             if (info.totalItemsCount == 0) 0f else (last + 1f) / info.totalItemsCount
+        }
+    }
+
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex }.collectLatest { first ->
+            delay(500) // save once scrolling settles
+            onProgress((first - titleItems).coerceAtLeast(0), progress)
         }
     }
 
