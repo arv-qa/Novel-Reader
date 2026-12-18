@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Welcome to NovelReader</title>
+<style>
+  :root {
+    --green: #5b7a55;
+    --green-soft: #e3eadc;
+    --ink: #1f2a1d;
+    --muted: #5e665b;
+    --paper: #f7f5f0;
+    --card: #ffffff;
+    --line: #dedbd2;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    background: var(--paper);
+  }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 2.2rem; margin: 0 0 4px; }
+  h2 { font-size: 1.45rem; margin: 48px 0 12px; }
+  h3 { font-size: 1.1rem; margin: 0 0 6px; }
+  p { margin: 0 0 12px; }
+  .lead { font-size: 1.15rem; color: var(--muted); max-width: 46em; }
+  .note {
+    background: var(--green-soft);
+    border-left: 4px solid var(--green);
+    padding: 12px 16px;
+    border-radius: 6px;
+    margin: 20px 0;
+  }
+  .modes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 20px;
+  }
+  figure {
+    margin: 0;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px;
+  }
+  figure img { display: block; width: 100%; max-width: 300px; height: auto; margin: 0 auto 12px; }
+  figcaption { font-size: 0.95rem; color: var(--muted); }
+  figcaption strong { color: var(--ink); display: block; font-size: 1.05rem; margin-bottom: 2px; }
+  .switcher { display: grid; grid-template-columns: minmax(0, 420px) 1fr; gap: 24px; align-items: center; }
+  .switcher img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; }
+  @media (max-width: 700px) { .switcher { grid-template-columns: 1fr; } }
+  ol, ul { padding-left: 1.3em; }
+  li { margin-bottom: 6px; }
+  table { border-collapse: collapse; width: 100%; background: var(--card); }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: var(--green-soft); }
+  .preview { font-size: 0.85rem; color: var(--muted); font-style: italic; }
+  footer { margin-top: 56px; font-size: 0.9rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Welcome to NovelReader</h1>
+<p class="lead">NovelReader is a free, ad-free Android browser for reading web novels. Open the chapter you are reading, and NovelReader strips away the ads, pop-ups and clutter so only the story is left.</p>
+
+<div class="note">
+  <strong>Early version.</strong> This guide describes version 0.1. The screenshots below are design previews of the finished app, so some screens may look different on your phone until later updates arrive.
+</div>
+
+<h2>Three ways to read</h2>
+<p>Every page can be shown in one of three modes. You can switch between them at any time.</p>
+
+<div class="modes">
+  <figure>
+    <img src="docs/screenshots/clean-web.jpg" alt="A chapter page in Clean Web mode, with no ads and Previous and Next Chapter buttons" width="438" height="867">
+    <figcaption>
+      <strong>Clean Web (default)</strong>
+      The novel's own website, with ads, trackers and pop-ups filtered out. Links, chapter lists and comments still work.
+      <span class="preview">Design preview</span>
+    </figcaption>
+  </figure>
+  <figure>
+    <img src="docs/screenshots/reader-mode.jpg" alt="The same chapter in Reader Mode, shown as plain text on a warm page with a progress bar" width="438" height="867">
+    <figcaption>
+      <strong>Reader Mode</strong>
+      Just the chapter text, in a calm layout you can adjust. A progress bar shows how far you are, and Previous and Next take you between chapters.
+      <span class="preview">Design preview</span>
+    </figcaption>
+  </figure>
+  <figure>
+    <img src="docs/screenshots/normal-web.jpg" alt="The same chapter in Normal Web mode, showing the site's own menus and an advertisement" width="438" height="867">
+    <figcaption>
+      <strong>Normal Web</strong>
+      The website exactly as its owner built it, ads included. Use it if a page looks broken or a button stops working in Clean Web.
+      <span class="preview">Design preview</span>
+    </figcaption>
+  </figure>
+</div>
+
+<h2>Switching modes</h2>
+<div class="switcher">
+  <img src="docs/screenshots/browse-mode-switcher.jpg" alt="The Browse Mode sheet listing Clean Web, Reader Mode and Normal Web" width="394" height="261">
+  <div>
+    <p>Tap the mode button under the address bar (it says <em>Clean Web</em> when you start). The <strong>Browse Mode</strong> sheet opens. Tap the mode you want, and the page reloads in that mode.</p>
+    <p class="preview">Design preview</p>
+  </div>
+</div>
+
+<h2>Getting started</h2>
+<h3>What you need</h3>
+<ul>
+  <li>An Android phone running Android 10 or newer.</li>
+  <li>An internet connection.</li>
+</ul>
+
+<h3>Install the app</h3>
+<ol>
+  <li>Copy the NovelReader <code>.apk</code> file you were given onto your phone, or download it there.</li>
+  <li>Open the file. If Android asks, allow your browser or file manager to <em>install unknown apps</em>, then go back and tap <strong>Install</strong>.</li>
+  <li>When a newer version comes along, install it the same way. It replaces the old one and keeps your data.</li>
+</ol>
+
+<h3>Read your first chapter</h3>
+<ol>
+  <li>Open <strong>NovelReader</strong>.</li>
+  <li>Tap the address bar at the top and type the address of a novel's site, for example <code>yournovel.blogspot.com</code>. You can leave out <code>https://</code>.</li>
+  <li>Tap <strong>Go</strong> on the keyboard. The page opens in Clean Web, without ads.</li>
+  <li>Use your phone's Back gesture or button to return to the previous page.</li>
+</ol>
+
+<h2>Tips</h2>
+<ul>
+  <li><strong>A page looks wrong?</strong> Some sites hide their text behind ad scripts. Switch to Normal Web for that page.</li>
+  <li><strong>Want bigger text or a darker page?</strong> Reader Mode is built for long reading sessions and lets you change the text.</li>
+  <li><strong>Login-only chapters</strong> work like any browser: sign in on the site as you would in any browser.</li>
+</ul>
+
+<h2>What works today</h2>
+<table>
+  <tr><th>Feature</th><th>Status in version 0.1</th></tr>
+  <tr><td>Address bar and browsing</td><td>Available</td></tr>
+  <tr><td>Clean Web ad and tracker filtering</td><td>Available</td></tr>
+  <tr><td>Reader Mode</td><td>Coming in a later update</td></tr>
+  <tr><td>Normal Web and the Browse Mode switcher</td><td>Coming in a later update</td></tr>
+  <tr><td>Bookmarks and chapter buttons</td><td>Coming in a later update</td></tr>
+</table>
+
+<footer>
+  NovelReader is open source under the Apache 2.0 licence. It shows you websites; it does not host or own any of the novels you read.
+</footer>
+
+</main>
+</body>
+</html>
