@@ -32,7 +32,7 @@ jobs:
           fi
           mkdir -p ~/.android
           echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
-      - run: ./gradlew assembleDebug lint
+      - run: ./gradlew assembleDebug lint testDebugUnitTest
       - uses: actions/upload-artifact@v7
         with:
           name: novelreader-debug-apk

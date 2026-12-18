@@ -25,9 +25,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.arvqa.novelreader.R
 
-/** How the browser shows a page. Reader Mode joins when extraction is built. */
+/** How the browser shows a page. */
 enum class BrowseMode(val label: String, val description: String, @DrawableRes val icon: Int) {
     Clean("Clean Web", "A clean, distraction-free page.", R.drawable.ic_clean_web),
+    Reader("Reader Mode", "An immersive reading experience.", R.drawable.ic_reader_mode),
     Normal("Normal Web", "The original website (with ads, menus, etc.).", R.drawable.ic_normal_web),
 }
 
