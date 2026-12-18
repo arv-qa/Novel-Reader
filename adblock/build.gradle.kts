@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "io.github.arvqa.novelreader.adblock"
+    namespace = "com.arvqa.novelreader.adblock"
     compileSdk = 36
 
     defaultConfig {

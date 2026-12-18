@@ -1,4 +1,4 @@
-package io.github.arvqa.novelreader
+package com.arvqa.novelreader
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
