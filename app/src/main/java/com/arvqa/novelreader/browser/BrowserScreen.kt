@@ -50,7 +50,10 @@ fun BrowserScreen(filterEngine: FilterEngine?, modifier: Modifier = Modifier) {
             shape = RoundedCornerShape(50),
             colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { webView?.loadUrl(toUrl(address)) }),
+            keyboardActions = KeyboardActions(onGo = {
+                client?.userNavigated()
+                webView?.loadUrl(toUrl(address))
+            }),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         )
         BrowseModeChip(mode, onClick = { showModes = true }, Modifier.padding(horizontal = 12.dp))
@@ -62,12 +65,14 @@ fun BrowserScreen(filterEngine: FilterEngine?, modifier: Modifier = Modifier) {
                     WebView(context).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
+                        settings.setSupportMultipleWindows(true)
                         val pageClient = CleanWebViewClient(filterEngine) { url, back ->
                             address = url
                             canGoBack = back
                         }
                         pageClient.filtering = mode == BrowseMode.Clean
                         webViewClient = pageClient
+                        webChromeClient = PopupChromeClient { pageClient.filtering }
                         installCosmeticFilter(this, filterEngine) { pageClient.filtering }
                         client = pageClient
                         webView = this

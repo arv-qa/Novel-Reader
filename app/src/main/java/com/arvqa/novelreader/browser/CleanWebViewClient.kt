@@ -1,5 +1,6 @@
 package com.arvqa.novelreader.browser
 
+import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -9,8 +10,8 @@ import com.arvqa.novelreader.adblock.FilterRequest
 import java.io.ByteArrayInputStream
 
 /**
- * Blocks subresource requests that the filter lists match, so they never reach the network.
- * Turn [filtering] off for Normal Web.
+ * Blocks subresource requests that the filter lists match, so they never reach the network,
+ * and stops pages from leaving the site on their own. Turn [filtering] off for Normal Web.
  */
 class CleanWebViewClient(
     private val filter: FilterEngine,
@@ -36,6 +37,30 @@ class CleanWebViewClient(
         return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
     }
 
+    /** Whether the current top-frame navigation, including its redirects, came from the user. */
+    private var navigationFromUser = false
+
+    /** Call before loading an address the user typed. */
+    fun userNavigated() {
+        navigationFromUser = true
+    }
+
+    /**
+     * Non-web schemes (intent://, market://) never open. In Clean Web, a page can only send
+     * the top frame to another site after a tap, and never to a site on the filter lists.
+     */
+    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+        if (!request.isForMainFrame) return false
+        val url = request.url
+        if (url.scheme != "http" && url.scheme != "https") return true
+        if (!filtering) return false
+        navigationFromUser = if (request.isRedirect) navigationFromUser else request.hasGesture()
+        val current = view.url?.let(Uri::parse)?.host ?: return false
+        if (sameSite(current, url.host.orEmpty())) return false
+        if (!navigationFromUser) return true
+        return filter.shouldBlock(FilterRequest(url.toString(), view.url.orEmpty(), "document"))
+    }
+
     override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
         pageUrl = url
     }
@@ -43,6 +68,16 @@ class CleanWebViewClient(
     override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
         onNavigated(url, view.canGoBack())
     }
+}
+
+/**
+ * Whether two hosts belong to the same site: equal, or one a subdomain of the other
+ * (www.example.com and example.com). Different blogs on blogspot.com are different sites.
+ */
+internal fun sameSite(a: String, b: String): Boolean {
+    val x = a.lowercase()
+    val y = b.lowercase()
+    return x == y || x.endsWith(".$y") || y.endsWith(".$x")
 }
 
 private val IMAGE_EXTENSIONS = listOf(".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg", ".ico")
