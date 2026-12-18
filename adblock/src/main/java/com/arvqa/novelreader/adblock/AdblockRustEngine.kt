@@ -8,6 +8,9 @@ class AdblockRustEngine private constructor(private val ptr: Long) : FilterEngin
 
     override fun cosmeticCss(pageUrl: String): String = nativeCosmeticCss(ptr, pageUrl)
 
+    override fun genericCss(pageUrl: String, classes: List<String>, ids: List<String>): String =
+        nativeGenericCss(ptr, pageUrl, classes.toTypedArray(), ids.toTypedArray())
+
     companion object {
         init {
             System.loadLibrary("adblock_jni")
@@ -24,5 +27,6 @@ class AdblockRustEngine private constructor(private val ptr: Long) : FilterEngin
         @JvmStatic private external fun nativeLoad(serialized: ByteArray): Long
         @JvmStatic private external fun nativeShouldBlock(ptr: Long, url: String, pageUrl: String, type: String): Boolean
         @JvmStatic private external fun nativeCosmeticCss(ptr: Long, pageUrl: String): String
+        @JvmStatic private external fun nativeGenericCss(ptr: Long, pageUrl: String, classes: Array<String>, ids: Array<String>): String
     }
 }
