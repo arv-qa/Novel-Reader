@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "io.github.arvqa.novelreader"
+    namespace = "com.arvqa.novelreader"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "io.github.arvqa.novelreader"
+        applicationId = "com.arvqa.novelreader"
         minSdk = 29
         targetSdk = 36
         versionCode = 1
