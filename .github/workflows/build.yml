@@ -17,4 +17,7 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
+      # :adblock builds adblock-rust with cargo-ndk, using the runner's Rust and NDK.
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - run: cargo install cargo-ndk --version 4.1.2 --locked
       - run: ./gradlew assembleDebug lint
