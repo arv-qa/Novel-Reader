@@ -5,7 +5,11 @@ plugins {
 
 android {
     namespace = "com.arvqa.novelreader"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.arvqa.novelreader"

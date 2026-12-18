@@ -1,9 +1,11 @@
 name: Build
 
+# One build per version: run it by hand (Actions > Build > Run workflow)
+# once all PRs for the version are merged, or push a version tag.
 on:
+  workflow_dispatch:
   push:
-    branches: [main]
-  pull_request:
+    tags: ['v*']
 
 jobs:
   build:
