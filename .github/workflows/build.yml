@@ -1,11 +1,11 @@
 name: Build
 
+# One build per version: run it by hand (Actions > Build > Run workflow)
+# once all PRs for the version are merged, or push a version tag.
 on:
-  pull_request:
-
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_dispatch:
+  push:
+    tags: ['v*']
 
 jobs:
   build:
