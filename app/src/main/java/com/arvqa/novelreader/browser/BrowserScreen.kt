@@ -37,6 +37,9 @@ fun BrowserScreen(filterEngine: FilterEngine?, modifier: Modifier = Modifier) {
     var address by rememberSaveable { mutableStateOf("") }
     var canGoBack by remember { mutableStateOf(false) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var client by remember { mutableStateOf<CleanWebViewClient?>(null) }
+    var mode by rememberSaveable { mutableStateOf(BrowseMode.Clean) }
+    var showModes by remember { mutableStateOf(false) }
 
     Column(modifier) {
         TextField(
@@ -50,6 +53,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, modifier: Modifier = Modifier) {
             keyboardActions = KeyboardActions(onGo = { webView?.loadUrl(toUrl(address)) }),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
         )
+        BrowseModeChip(mode, onClick = { showModes = true }, Modifier.padding(horizontal = 12.dp))
         if (filterEngine == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else {
@@ -58,11 +62,14 @@ fun BrowserScreen(filterEngine: FilterEngine?, modifier: Modifier = Modifier) {
                     WebView(context).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        webViewClient = CleanWebViewClient(filterEngine) { url, back ->
+                        val pageClient = CleanWebViewClient(filterEngine) { url, back ->
                             address = url
                             canGoBack = back
                         }
-                        installCosmeticFilter(this, filterEngine)
+                        pageClient.filtering = mode == BrowseMode.Clean
+                        webViewClient = pageClient
+                        installCosmeticFilter(this, filterEngine) { pageClient.filtering }
+                        client = pageClient
                         webView = this
                     }
                 },
@@ -70,6 +77,20 @@ fun BrowserScreen(filterEngine: FilterEngine?, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+    if (showModes) {
+        BrowseModeSheet(
+            current = mode,
+            onSelect = { selected ->
+                showModes = false
+                if (selected != mode) {
+                    mode = selected
+                    client?.filtering = selected == BrowseMode.Clean
+                    webView?.reload()
+                }
+            },
+            onDismiss = { showModes = false },
+        )
     }
     BackHandler(enabled = canGoBack) { webView?.goBack() }
 }
