@@ -8,6 +8,8 @@ An ad-free Android browser for reading web novels.
 - **Reader**: the chapter text extracted from the page and shown natively.
 - **Normal Web**: the site unfiltered, as a fallback when filtering breaks a page.
 
+![NovelReader UI mockup](docs/design/mockup.jpg)
+
 ## Stack
 
 - Kotlin, Jetpack Compose, MVVM
