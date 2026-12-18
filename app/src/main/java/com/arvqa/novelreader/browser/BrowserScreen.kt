@@ -18,6 +18,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -32,6 +33,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.arvqa.novelreader.adblock.FilterEngine
+import com.arvqa.novelreader.data.ChapterProgress
+import com.arvqa.novelreader.data.ChapterProgressDao
+import com.arvqa.novelreader.data.normalizeUrl
 import com.arvqa.novelreader.extract.Chapter
 import com.arvqa.novelreader.extract.ChapterExtractor
 import com.arvqa.novelreader.extract.ExtractionResult
@@ -47,7 +51,7 @@ import org.json.JSONTokener
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun BrowserScreen(filterEngine: FilterEngine?, modifier: Modifier = Modifier) {
+fun BrowserScreen(filterEngine: FilterEngine?, progress: ChapterProgressDao, modifier: Modifier = Modifier) {
     var address by rememberSaveable { mutableStateOf("") }
     var canGoBack by remember { mutableStateOf(false) }
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -56,6 +60,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, modifier: Modifier = Modifier) {
     var showModes by remember { mutableStateOf(false) }
     // Reader Mode is open while chapter is set; mode stays the web mode underneath it.
     var chapter by remember { mutableStateOf<Chapter?>(null) }
+    var startParagraph by remember { mutableIntStateOf(0) }
     var loadingChapter by remember { mutableStateOf(false) }
     var readAfterLoad by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -71,8 +76,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, modifier: Modifier = Modifier) {
             scope.launch {
                 val result = html?.let { withContext(Dispatchers.Default) { ChapterExtractor.extract(it, url) } }
                     ?: ExtractionResult.Failed("This page has no content yet")
-                loadingChapter = false
-                chapter = when (result) {
+                val extracted = when (result) {
                     is ExtractionResult.Success -> result.chapter
                     is ExtractionResult.LowConfidence -> result.chapter
                     is ExtractionResult.Failed -> {
@@ -80,6 +84,9 @@ fun BrowserScreen(filterEngine: FilterEngine?, modifier: Modifier = Modifier) {
                         null
                     }
                 }
+                startParagraph = extracted?.let { progress.get(normalizeUrl(it.url))?.paragraphIndex } ?: 0
+                loadingChapter = false
+                chapter = extracted
             }
         }
     }
@@ -137,6 +144,12 @@ fun BrowserScreen(filterEngine: FilterEngine?, modifier: Modifier = Modifier) {
             ReaderScreen(
                 chapter = current,
                 loading = loadingChapter,
+                startParagraph = startParagraph,
+                onProgress = { paragraph, percent ->
+                    scope.launch {
+                        progress.save(ChapterProgress(normalizeUrl(current.url), paragraph, percent, System.currentTimeMillis()))
+                    }
+                },
                 onBack = { chapter = null },
                 onOpen = { url ->
                     readAfterLoad = true

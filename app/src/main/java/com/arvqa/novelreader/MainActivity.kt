@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
-                    BrowserScreen(app.filterEngine, Modifier.padding(padding))
+                    BrowserScreen(app.filterEngine, app.database.chapterProgress(), Modifier.padding(padding))
                 }
             }
         }
