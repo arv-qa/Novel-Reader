@@ -21,6 +21,9 @@ class CleanWebViewClient(
     @Volatile
     var filtering = true
 
+    /** Called on the main thread when the top-level page has loaded. */
+    var onPageFinished: () -> Unit = {}
+
     /** Top-level page URL. Written on the main thread and WebView's IO threads, read on the IO threads. */
     @Volatile
     private var pageUrl = ""
@@ -63,6 +66,10 @@ class CleanWebViewClient(
 
     override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
         pageUrl = url
+    }
+
+    override fun onPageFinished(view: WebView, url: String) {
+        onPageFinished()
     }
 
     override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {

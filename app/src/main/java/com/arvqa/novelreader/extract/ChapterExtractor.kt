@@ -1,0 +1,128 @@
+package com.arvqa.novelreader.extract
+
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
+import org.jsoup.nodes.Node
+import org.jsoup.nodes.TextNode
+import org.jsoup.select.NodeTraversor
+import org.jsoup.select.NodeVisitor
+
+/**
+ * Turns a page's rendered HTML into a [Chapter]. Blogger pages (the target sites) use
+ * the Blogger rule; other pages fall back to the element holding the most paragraph text.
+ */
+object ChapterExtractor {
+
+    fun extract(html: String, url: String): ExtractionResult {
+        val doc = Jsoup.parse(html, url)
+        doc.select(STRIPPED).remove()
+        val blogger = isBlogger(doc, url)
+        val content = (if (blogger) doc.selectFirst(".post-body") else null) ?: densestElement(doc)
+            ?: return ExtractionResult.Failed("No chapter text found on this page")
+        if (blogger) content.select(BLOGGER_REMOVE).remove()
+
+        val prev = chapterLink(doc, content, PREV_LATIN, PREV_CJK, "prev", if (blogger) "#blog-pager-older-link a" else null)
+        val next = chapterLink(doc, content, NEXT_LATIN, NEXT_CJK, "next", if (blogger) "#blog-pager-newer-link a" else null)
+        val prevUrl = prev?.absUrl("href")?.ifBlank { null }
+        val nextUrl = next?.absUrl("href")?.ifBlank { null }
+        // Chapter links inside the text become the Reader's own buttons.
+        listOfNotNull(prev, next).filter { it.parents().contains(content) }.forEach { it.remove() }
+        val blocks = blocks(content)
+        val chapter = Chapter(
+            url = url,
+            novelTitle = text(doc, if (blogger) ".header-widget h1, #header h1" else null)
+                ?: doc.selectFirst("meta[property=og:site_name]")?.attr("content")?.ifBlank { null },
+            chapterTitle = text(doc, if (blogger) ".post-title, h1.entry-title" else "h1")
+                ?: doc.title().ifBlank { null },
+            blocks = blocks,
+            prevUrl = prevUrl,
+            nextUrl = nextUrl,
+        )
+        val paragraphs = blocks.filterIsInstance<ReaderBlock.Paragraph>()
+        val length = paragraphs.sumOf { it.text.length }
+        return when {
+            paragraphs.isEmpty() -> ExtractionResult.Failed("No chapter text found on this page")
+            length >= MIN_TEXT && paragraphs.size >= MIN_PARAGRAPHS -> ExtractionResult.Success(chapter)
+            else -> ExtractionResult.LowConfidence(chapter, "Only ${paragraphs.size} short paragraphs found")
+        }
+    }
+
+    private fun isBlogger(doc: Document, url: String): Boolean =
+        url.substringAfter("://").substringBefore('/').endsWith(".blogspot.com") ||
+            doc.selectFirst("meta[name=generator]")?.attr("content").equals("blogger", ignoreCase = true)
+
+    private fun text(doc: Document, selector: String?): String? =
+        selector?.let { doc.selectFirst(it)?.text()?.ifBlank { null } }
+
+    /** The element whose own child paragraphs and line breaks hold the most text. */
+    private fun densestElement(doc: Document): Element? =
+        doc.body().select("*")
+            .maxByOrNull { el -> el.children().filter { it.tagName() == "p" }.sumOf { it.text().length } + el.ownText().length }
+            ?.takeIf { it.text().isNotBlank() }
+
+    /**
+     * Splits [content] into blocks at block elements and line breaks: novel blogs mark
+     * paragraphs with either. Only text and headings survive.
+     */
+    private fun blocks(content: Element): List<ReaderBlock> {
+        val blocks = mutableListOf<ReaderBlock>()
+        val line = StringBuilder()
+        fun flush() {
+            val text = line.toString().replace(WHITESPACE, " ").trim()
+            if (text.isNotEmpty()) blocks += ReaderBlock.Paragraph(text)
+            line.clear()
+        }
+        NodeTraversor.traverse(object : NodeVisitor {
+            override fun head(node: Node, depth: Int) {
+                when {
+                    node is TextNode -> line.append(node.text())
+                    node !is Element -> Unit
+                    node.tagName() == "br" -> flush()
+                    node.tagName() in HEADINGS -> flush()
+                    node.isBlock -> flush()
+                }
+            }
+
+            override fun tail(node: Node, depth: Int) {
+                if (node !is Element) return
+                if (node.tagName() in HEADINGS) {
+                    val text = line.toString().replace(WHITESPACE, " ").trim()
+                    if (text.isNotEmpty()) blocks += ReaderBlock.Heading(text)
+                    line.clear()
+                } else if (node.isBlock) {
+                    flush()
+                }
+            }
+        }, content)
+        flush()
+        return blocks
+    }
+
+    /**
+     * A link whose text reads as the next or previous chapter, inside the content first,
+     * then anywhere on the page, then rel=next/prev, then the [fallback] selector.
+     */
+    private fun chapterLink(doc: Document, content: Element, latin: Regex, cjk: List<String>, rel: String, fallback: String?): Element? {
+        fun matches(a: Element): Boolean {
+            val text = a.text().lowercase().trim { it.isWhitespace() || it in ARROWS }
+            return text.matches(latin) || cjk.any { text.startsWith(it) }
+        }
+        return content.select("a[href]").firstOrNull(::matches)
+            ?: doc.select("a[href]").firstOrNull(::matches)
+            ?: doc.selectFirst("a[rel=$rel][href], link[rel=$rel][href]")
+            ?: fallback?.let { doc.selectFirst(it) }
+    }
+
+    private const val MIN_TEXT = 500
+    private const val MIN_PARAGRAPHS = 5
+    private const val STRIPPED = "script, style, noscript, iframe, form, button, input, select, textarea, svg, ins.adsbygoogle"
+    private const val BLOGGER_REMOVE = ".post-share-buttons, .post-footer, #comments, .sidebar"
+    private val HEADINGS = setOf("h1", "h2", "h3", "h4", "h5", "h6")
+    private val WHITESPACE = Regex("\\s+")
+    private const val ARROWS = "‹›«»<>←→"
+    private val NEXT_LATIN = Regex("next( (chapter|page|part|episode))?")
+    private val PREV_LATIN = Regex("prev(ious)?( (chapter|page|part|episode))?")
+    private val NEXT_CJK = listOf("下一章", "下一页", "다음 화", "다음화", "次へ", "次の話")
+    private val PREV_CJK = listOf("上一章", "上一页", "이전 화", "이전화", "前へ", "前の話")
+}
