@@ -6,6 +6,12 @@ interface FilterEngine {
 
     /** Element-hiding CSS for [pageUrl], or "" if the lists have none for it. */
     fun cosmeticCss(pageUrl: String): String
+
+    /**
+     * Element-hiding CSS from the lists' generic rules (`##.class`, `##.id`) for the
+     * [classes] and [ids] seen on the page, or "" if none match.
+     */
+    fun genericCss(pageUrl: String, classes: List<String>, ids: List<String>): String
 }
 
 /**

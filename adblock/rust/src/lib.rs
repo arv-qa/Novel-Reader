@@ -40,17 +40,35 @@ fn cosmetic_css(engine: &Engine, url: &str) -> String {
     format!("{}{{display:none!important}}", selectors.join(","))
 }
 
+/// CSS hiding the elements that EasyList's generic `##.class` and `##.id` rules match,
+/// given class and id names seen on the page. "" when the page turns generic hiding off.
+fn generic_css(engine: &Engine, url: &str, classes: &[String], ids: &[String]) -> String {
+    let res = engine.url_cosmetic_resources(url);
+    if res.generichide {
+        return String::new();
+    }
+    let selectors = engine.hidden_class_id_selectors(classes, ids, &res.exceptions);
+    if selectors.is_empty() {
+        return String::new();
+    }
+    format!("{}{{display:none!important}}", selectors.join(","))
+}
+
+fn strings(env: &mut JNIEnv, array: &JObjectArray) -> Vec<String> {
+    let count = env.get_array_length(array).unwrap();
+    (0..count)
+        .map(|i| {
+            let s = JString::from(env.get_object_array_element(array, i).unwrap());
+            env.get_string(&s).unwrap().into()
+        })
+        .collect()
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_arvqa_novelreader_adblock_AdblockRustEngine_nativeCompile(
     mut env: JNIEnv, _: JClass, lists: JObjectArray,
 ) -> jbyteArray {
-    let count = env.get_array_length(&lists).unwrap();
-    let texts: Vec<String> = (0..count)
-        .map(|i| {
-            let s = JString::from(env.get_object_array_element(&lists, i).unwrap());
-            env.get_string(&s).unwrap().into()
-        })
-        .collect();
+    let texts = strings(&mut env, &lists);
     env.byte_array_from_slice(&compile(&texts)).unwrap().into_raw()
 }
 
@@ -88,6 +106,17 @@ pub extern "system" fn Java_com_arvqa_novelreader_adblock_AdblockRustEngine_nati
     env.new_string(cosmetic_css(engine, &url)).unwrap().into_raw()
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_arvqa_novelreader_adblock_AdblockRustEngine_nativeGenericCss(
+    mut env: JNIEnv, _: JClass, ptr: jlong, url: JString, classes: JObjectArray, ids: JObjectArray,
+) -> jstring {
+    let engine = unsafe { &*(ptr as *const Engine) };
+    let url: String = env.get_string(&url).unwrap().into();
+    let classes = strings(&mut env, &classes);
+    let ids = strings(&mut env, &ids);
+    env.new_string(generic_css(engine, &url, &classes, &ids)).unwrap().into_raw()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,7 +126,11 @@ mod tests {
     fn engine() -> Engine {
         let list = "||pagead2.googlesyndication.com^\n\
                     ||cdn.taboola.com^$script,third-party\n\
-                    example-novel.blogspot.com##.sidebar-ad\n";
+                    example-novel.blogspot.com##.sidebar-ad\n\
+                    ##.adsbygoogle\n\
+                    ###banner-ad\n\
+                    quiet-blog.blogspot.com#@#.adsbygoogle\n\
+                    @@||generichide-blog.blogspot.com^$generichide\n";
         load(&compile(&[list.to_string()])).unwrap()
     }
 
@@ -129,6 +162,23 @@ mod tests {
     fn cosmetic_css_hides_page_selectors_only_on_that_site() {
         assert_eq!(cosmetic_css(&engine(), PAGE), ".sidebar-ad{display:none!important}");
         assert_eq!(cosmetic_css(&engine(), "https://other.blogspot.com/"), "");
+    }
+
+    #[test]
+    fn generic_css_hides_seen_classes_and_ids() {
+        let classes = vec!["adsbygoogle".to_string(), "post-body".to_string()];
+        let ids = vec!["banner-ad".to_string()];
+        let css = generic_css(&engine(), PAGE, &classes, &ids);
+        assert!(css.contains(".adsbygoogle"), "{css}");
+        assert!(css.contains("#banner-ad"), "{css}");
+        assert!(!css.contains("post-body"), "{css}");
+    }
+
+    #[test]
+    fn generic_css_respects_exceptions_and_generichide() {
+        let classes = vec!["adsbygoogle".to_string()];
+        assert_eq!(generic_css(&engine(), "https://quiet-blog.blogspot.com/", &classes, &[]), "");
+        assert_eq!(generic_css(&engine(), "https://generichide-blog.blogspot.com/", &classes, &[]), "");
     }
 
     #[test]
