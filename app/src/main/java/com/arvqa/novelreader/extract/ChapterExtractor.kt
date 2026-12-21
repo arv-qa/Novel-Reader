@@ -10,7 +10,8 @@ import org.jsoup.select.NodeVisitor
 
 /**
  * Turns a page's rendered HTML into a [Chapter]. Blogger pages (the target sites) use
- * the Blogger rule; other pages fall back to the element holding the most paragraph text.
+ * the Blogger rule, and infinite readers such as wtr-lab the chapter-block rule; other
+ * pages fall back to the element holding the most paragraph text.
  */
 object ChapterExtractor {
 
@@ -18,14 +19,17 @@ object ChapterExtractor {
         val doc = Jsoup.parse(html, url)
         doc.select(STRIPPED).remove()
         val blogger = isBlogger(doc, url)
-        val content = (if (blogger) doc.selectFirst(".post-body") else null) ?: densestElement(doc)
+        val block = chapterBlock(doc, url)
+        val content = (if (blogger) doc.selectFirst(".post-body") else null)
+            ?: block?.let { it.element.selectFirst(".chapter-body") ?: it.element }
+            ?: densestElement(doc)
             ?: return ExtractionResult.Failed("No chapter text found on this page")
         if (blogger) content.select(BLOGGER_REMOVE).remove()
 
         val prev = chapterLink(doc, content, PREV_LATIN, PREV_CJK, "prev", if (blogger) "#blog-pager-older-link a" else null)
         val next = chapterLink(doc, content, NEXT_LATIN, NEXT_CJK, "next", if (blogger) "#blog-pager-newer-link a" else null)
-        val prevUrl = prev?.absUrl("href")?.ifBlank { null }
-        val nextUrl = next?.absUrl("href")?.ifBlank { null }
+        val prevUrl = block?.prevUrl ?: prev?.absUrl("href")?.ifBlank { null }
+        val nextUrl = block?.nextUrl ?: next?.absUrl("href")?.ifBlank { null }
         // Chapter links inside the text become the Reader's own buttons.
         listOfNotNull(prev, next).filter { it.parents().contains(content) }.forEach { it.remove() }
         val blocks = blocks(content)
@@ -51,6 +55,26 @@ object ChapterExtractor {
     private fun isBlogger(doc: Document, url: String): Boolean =
         url.substringAfter("://").substringBefore('/').endsWith(".blogspot.com") ||
             doc.selectFirst("meta[name=generator]")?.attr("content").equals("blogger", ignoreCase = true)
+
+    private class ChapterBlock(val element: Element, val prevUrl: String?, val nextUrl: String?)
+
+    /**
+     * The `#chapter-N` element of a page whose address ends in `chapter-N`. Infinite readers
+     * such as wtr-lab hold the next chapters on the same page, and mark chapter changes with
+     * buttons, not links, so the chapter links are the address with N - 1 and N + 1. Next is
+     * offered only when the page already holds chapter N + 1, so the last chapter has none.
+     */
+    private fun chapterBlock(doc: Document, url: String): ChapterBlock? {
+        val match = CHAPTER_URL.find(url) ?: return null
+        val number = match.groupValues[1].toInt()
+        val element = doc.getElementById("chapter-$number") ?: return null
+        fun urlFor(n: Int) = url.replaceRange(match.groups[1]!!.range, n.toString())
+        return ChapterBlock(
+            element = element,
+            prevUrl = if (number > 1) urlFor(number - 1) else null,
+            nextUrl = if (doc.getElementById("chapter-${number + 1}") != null) urlFor(number + 1) else null,
+        )
+    }
 
     private fun text(doc: Document, selector: String?): String? =
         selector?.let { doc.selectFirst(it)?.text()?.ifBlank { null } }
@@ -118,6 +142,7 @@ object ChapterExtractor {
     private const val MIN_PARAGRAPHS = 5
     private const val STRIPPED = "script, style, noscript, iframe, form, button, input, select, textarea, svg, ins.adsbygoogle"
     private const val BLOGGER_REMOVE = ".post-share-buttons, .post-footer, #comments, .sidebar"
+    private val CHAPTER_URL = Regex("/chapter-(\\d+)/?(?=[?#]|$)")
     private val HEADINGS = setOf("h1", "h2", "h3", "h4", "h5", "h6")
     private val WHITESPACE = Regex("\\s+")
     private const val ARROWS = "‹›«»<>←→"

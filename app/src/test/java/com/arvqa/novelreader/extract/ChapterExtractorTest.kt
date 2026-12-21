@@ -75,4 +75,30 @@ class ChapterExtractorTest {
         val empty = ChapterExtractor.extract("<html><body><script>x()</script></body></html>", "https://a.example/")
         assertTrue(empty is ExtractionResult.Failed)
     }
+
+    private fun infiniteReaderPage(vararg numbers: Int) = """<html><head><title>Saintess Chapter ${numbers[0]} - WTR-LAB</title></head><body>
+        <div class="reader-container">""" + numbers.joinToString("") { n ->
+        """<div class="chapter-wrap"><button><span>Prev</span></button><span>Ch. $n / 833</span><button><span>Next</span></button></div>
+        <div id="chapter-$n" class="chapter-container"><span><b>#$n</b>Chapter $n</span>
+        <div class="chapter-body">""" + (1..8).joinToString("") { line ->
+            """<div data-line="$line" class="wtr-line">Chapter $n line $line. """ + "The demons watched the star map. ".repeat(line * 2) + "</div>"
+        } + "</div></div>"
+    } + "</div></body></html>"
+
+    @Test
+    fun infiniteReaderGivesTheAddressedChapterAndNumberedLinks() {
+        val url = "https://wtr-lab.com/en/novel/39094/saintess/chapter-556?service=web"
+        val chapter = (ChapterExtractor.extract(infiniteReaderPage(556, 557, 558), url) as ExtractionResult.Success).chapter
+        val texts = chapter.blocks.filterIsInstance<ReaderBlock.Paragraph>().map { it.text }
+        assertEquals((1..8).map { "Chapter 556 line $it." }, texts.map { it.substringBefore(" The") })
+        assertEquals("https://wtr-lab.com/en/novel/39094/saintess/chapter-555?service=web", chapter.prevUrl)
+        assertEquals("https://wtr-lab.com/en/novel/39094/saintess/chapter-557?service=web", chapter.nextUrl)
+    }
+
+    @Test
+    fun infiniteReaderLastChapterHasNoNext() {
+        val chapter = (ChapterExtractor.extract(infiniteReaderPage(833), "https://wtr-lab.com/en/novel/1/s/chapter-833") as ExtractionResult.Success).chapter
+        assertEquals("https://wtr-lab.com/en/novel/1/s/chapter-832", chapter.prevUrl)
+        assertEquals(null, chapter.nextUrl)
+    }
 }

@@ -74,6 +74,7 @@ import com.arvqa.novelreader.settings.SearchEngine
 import com.arvqa.novelreader.settings.SearchEngineDialog
 import com.arvqa.novelreader.settings.Settings
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONTokener
@@ -128,8 +129,10 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     /**
      * Extracts the chapter from the page as rendered, without fetching it again. [quiet]
      * skips the message when the page has no chapter, for Reader opened by the site's mode.
+     * Right after a page load, [retries] gives pages that render the chapter text with
+     * script after loading, such as wtr-lab, a few more tries half a second apart.
      */
-    fun openReader(quiet: Boolean = false) {
+    fun openReader(quiet: Boolean = false, retries: Int = 0) {
         val view = webView ?: return
         loadingChapter = true
         view.evaluateJavascript("document.documentElement.outerHTML") { json ->
@@ -138,6 +141,11 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
             scope.launch {
                 val result = html?.let { withContext(Dispatchers.Default) { ChapterExtractor.extract(it, url) } }
                     ?: ExtractionResult.Failed("This page has no content yet")
+                if (result !is ExtractionResult.Success && retries > 0) {
+                    delay(RETRY_DELAY_MS)
+                    openReader(quiet, retries - 1)
+                    return@launch
+                }
                 val extracted = when (result) {
                     is ExtractionResult.Success -> result.chapter
                     is ExtractionResult.LowConfidence -> result.chapter
@@ -226,11 +234,11 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                                     }
                                     if (readAfterLoad) {
                                         readAfterLoad = false
-                                        openReader()
+                                        openReader(retries = LOAD_RETRIES)
                                     } else if (chapter == null && !loadingChapter && !onHome &&
                                         settings.modeFor(pageUrl) == BrowseMode.Reader
                                     ) {
-                                        openReader(quiet = true)
+                                        openReader(quiet = true, retries = LOAD_RETRIES)
                                     }
                                 }
                                 webViewClient = pageClient
@@ -486,3 +494,7 @@ internal fun toUrl(address: String, engine: SearchEngine): String {
     val looksLikeAddress = trimmed.none { it.isWhitespace() } && host.contains('.') && !host.startsWith('.') && !host.endsWith('.')
     return if (looksLikeAddress) "https://$trimmed" else engine.searchUrl + URLEncoder.encode(trimmed, "UTF-8")
 }
+
+/** Up to 4 seconds of retries after a page load, for chapter text rendered by script. */
+private const val LOAD_RETRIES = 8
+private const val RETRY_DELAY_MS = 500L
