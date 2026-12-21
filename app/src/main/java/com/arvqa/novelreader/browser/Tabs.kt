@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.webkit.ScriptHandler
 
 /**
  * One browser tab. Its [webView] is null until the tab is shown, and again after it is
@@ -22,6 +23,10 @@ class Tab(url: String = "", val incognito: Boolean = false) {
     var webView by mutableStateOf<WebView?>(null)
     var client: CleanWebViewClient? = null
     var savedState: Bundle? = null
+
+    /** Shows pages as a computer gets them; see [applyDesktopSite]. */
+    var desktop by mutableStateOf(false)
+    var desktopScript: ScriptHandler? = null
 
     /** Opens Reader Mode when the page that is loading has finished. */
     var readAfterLoad = false
