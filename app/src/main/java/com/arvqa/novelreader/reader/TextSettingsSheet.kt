@@ -71,6 +71,7 @@ fun TextSettingsSheet(settings: Settings, onDismiss: () -> Unit) {
             }
             Toggle("Tap the sides or press a volume key to turn the page", settings.pageTurning) { settings.pageTurning = it }
             Toggle("Go on to the next chapter at the end", settings.autoContinue) { settings.autoContinue = it }
+            Toggle("Keep the screen on while reading", settings.keepScreenOn) { settings.keepScreenOn = it }
         }
     }
 }
