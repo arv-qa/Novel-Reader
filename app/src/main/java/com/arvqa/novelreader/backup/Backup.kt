@@ -3,6 +3,7 @@ package com.arvqa.novelreader.backup
 import com.arvqa.novelreader.data.AppDatabase
 import com.arvqa.novelreader.data.Bookmark
 import com.arvqa.novelreader.data.ChapterProgress
+import com.arvqa.novelreader.data.Highlight
 import com.arvqa.novelreader.data.HistoryEntry
 import com.arvqa.novelreader.settings.Settings
 import kotlinx.coroutines.flow.first
@@ -10,10 +11,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Bumped when the file's layout changes, so an older app can refuse a newer file. */
-const val BACKUP_FORMAT = 1
+const val BACKUP_FORMAT = 2
 
 /**
- * Reading progress, bookmarks, history and settings as one JSON document. Settings are
+ * Reading progress, bookmarks, history, highlights and settings as one JSON document. Settings are
  * read on the main thread, so call this from there; the database calls suspend.
  */
 suspend fun exportBackup(database: AppDatabase, settings: Settings): String {
@@ -24,12 +25,13 @@ suspend fun exportBackup(database: AppDatabase, settings: Settings): String {
         .put("chapter_progress", JSONArray(database.chapterProgress().all().map { it.toJson() }))
         .put("bookmarks", JSONArray(database.bookmarks().all().first().map { it.toJson() }))
         .put("history", JSONArray(database.history().all().first().map { it.toJson() }))
+        .put("highlights", JSONArray(database.highlights().all().map { it.toJson() }))
     return json.toString(2)
 }
 
 /**
  * Merges a backup into the app: a chapter, bookmark or history page already here keeps
- * whichever copy is newer. Throws [IllegalArgumentException] for a file this app can't read.
+ * whichever copy is newer, and a highlight is added unless the same one is here. Throws [IllegalArgumentException] for a file this app can't read.
  */
 suspend fun importBackup(database: AppDatabase, settings: Settings, text: String) {
     val json = runCatching { JSONObject(text) }.getOrNull()?.takeIf { it.has("format") }
@@ -54,6 +56,12 @@ suspend fun importBackup(database: AppDatabase, settings: Settings, text: String
         .filter { isNewer(historyNow[it.url], it.visitedAt) }
         .sortedBy { it.visitedAt } // oldest first, so pruning keeps the newest
         .forEach { historyDao.record(it) }
+
+    val highlightDao = database.highlights()
+    val highlightsNow = highlightDao.all().map { it.copy(id = 0, color = 0, createdAt = 0) }.toSet()
+    json.optJSONArray("highlights").objects().map(::highlightFrom)
+        .filter { it.copy(color = 0, createdAt = 0) !in highlightsNow }
+        .forEach { highlightDao.insert(it) }
 
     json.optJSONObject("settings")?.let(settings::restore)
 }
@@ -109,4 +117,23 @@ private fun historyFrom(json: JSONObject) = HistoryEntry(
     title = json.optStringOrNull("title"),
     visitedAt = json.getLong("visited_at"),
     mode = json.getString("mode"),
+)
+
+private fun Highlight.toJson() = JSONObject()
+    .put("chapter_url", chapterUrl)
+    .put("block", block)
+    .put("start", start)
+    .put("end", end)
+    .put("text", text)
+    .put("color", color)
+    .put("created_at", createdAt)
+
+private fun highlightFrom(json: JSONObject) = Highlight(
+    chapterUrl = json.getString("chapter_url"),
+    block = json.getInt("block"),
+    start = json.getInt("start"),
+    end = json.getInt("end"),
+    text = json.getString("text"),
+    color = json.getInt("color"),
+    createdAt = json.getLong("created_at"),
 )

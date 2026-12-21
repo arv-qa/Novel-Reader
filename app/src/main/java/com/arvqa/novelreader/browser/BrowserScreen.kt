@@ -432,6 +432,8 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
             }
         }
         chapter?.let { current ->
+            val highlights by remember(current.url) { database.highlights().forChapter(normalizeUrl(current.url)) }
+                .collectAsState(emptyList())
             ReaderScreen(
                 chapter = current,
                 loading = loadingChapter,
@@ -461,6 +463,9 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     loadingChapter = true
                     load(url)
                 },
+                highlights = highlights,
+                onHighlight = { scope.launch { database.highlights().insert(it) } },
+                onRemoveHighlights = { scope.launch { database.highlights().delete(it) } },
             )
         }
         if (showLibrary) {

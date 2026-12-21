@@ -2,10 +2,14 @@ package com.arvqa.novelreader.reader
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,9 +18,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -25,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -36,9 +44,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -49,18 +60,24 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.arvqa.novelreader.R
 import com.arvqa.novelreader.browser.FindBar
+import com.arvqa.novelreader.data.Highlight
+import com.arvqa.novelreader.data.normalizeUrl
 import com.arvqa.novelreader.extract.Chapter
 import com.arvqa.novelreader.extract.ReaderBlock
 import com.arvqa.novelreader.settings.Settings
@@ -72,7 +89,9 @@ import kotlinx.coroutines.launch
  * A chapter as plain text, with Previous and Next at the bottom, like the mockup's
  * Reader Mode, in the font, size and colours from [settings]. Opens at [startParagraph]
  * and reports the paragraph at the top as the reader scrolls. Read aloud saves its
- * progress only with [saveProgress], which is off in incognito tabs.
+ * progress only with [saveProgress], which is off in incognito tabs. Text selected in a
+ * paragraph can be highlighted: [highlights] are this chapter's, and [onHighlight] and
+ * [onRemoveHighlights] save and delete them.
  */
 @Composable
 fun ReaderScreen(
@@ -84,6 +103,9 @@ fun ReaderScreen(
     onProgress: (paragraph: Int, percent: Float) -> Unit,
     onBack: () -> Unit,
     onOpen: (url: String) -> Unit,
+    highlights: List<Highlight>,
+    onHighlight: (Highlight) -> Unit,
+    onRemoveHighlights: (List<Highlight>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Title items come before the paragraphs in the list.
@@ -121,6 +143,20 @@ fun ReaderScreen(
     LaunchedEffect(currentMatch) {
         val item = titleItems + (currentMatch ?: return@LaunchedEffect).block
         if (listState.layoutInfo.visibleItemsInfo.none { it.index == item }) listState.animateScrollToItem(item)
+    }
+
+    // Highlights: where each saved one is now, and the text selected in one paragraph.
+    val texts = remember(chapter) { chapter.blocks.map(::textOf) }
+    val placed = remember(texts, highlights) {
+        highlights.mapNotNull { h -> locateHighlight(h.block, h.start, h.end, h.text, texts)?.let { h to it } }
+    }
+    var selection by remember(chapter.url) { mutableStateOf<Pair<Int, TextRange>?>(null) }
+    val selecting by rememberUpdatedState(selection != null)
+    /** The saved highlights the selection touches. */
+    fun touched(): List<Highlight> {
+        val (block, range) = selection ?: return emptyList()
+        return placed.filter { (_, at) -> at.first == block && at.second.first < range.max && at.second.last + 1 > range.min }
+            .map { it.first }
     }
 
     // Read through State, so the long-lived scroll and key handlers see the latest values.
@@ -180,6 +216,7 @@ fun ReaderScreen(
         focus.requestFocus()
     }
     BackHandler(enabled = finding, onBack = ::closeFind)
+    BackHandler(enabled = selection != null) { selection = null }
 
     Surface(
         color = theme.paper,
@@ -201,7 +238,33 @@ fun ReaderScreen(
             .focusable(),
     ) {
         Column {
-            if (finding) {
+            val selected = selection
+            if (selected != null) {
+                HighlightBar(
+                    canRemove = touched().isNotEmpty(),
+                    onColor = { color ->
+                        val (block, range) = selected
+                        onRemoveHighlights(touched())
+                        onHighlight(
+                            Highlight(
+                                chapterUrl = normalizeUrl(chapter.url),
+                                block = block,
+                                start = range.min,
+                                end = range.max,
+                                text = texts[block].substring(range.min, range.max),
+                                color = color,
+                                createdAt = System.currentTimeMillis(),
+                            ),
+                        )
+                        selection = null
+                    },
+                    onRemove = {
+                        onRemoveHighlights(touched())
+                        selection = null
+                    },
+                    onClose = { selection = null },
+                )
+            } else if (finding) {
                 FindBar(
                     query = findQuery,
                     onQueryChange = {
@@ -250,10 +313,19 @@ fun ReaderScreen(
                     .nestedScroll(pullPastEnd)
                     .pointerInput(settings.pageTurning, listState) {
                         if (!settings.pageTurning) return@pointerInput
-                        detectTapGestures { tap ->
+                        // Watched before the paragraphs see it, as they take taps to select text.
+                        // A long press or a drag is not a tap; a tap while text is selected only clears it.
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                                waitForUpOrCancellation(PointerEventPass.Initial)
+                            } ?: return@awaitEachGesture
+                            if ((up.position - down.position).getDistance() > viewConfiguration.touchSlop || selecting) {
+                                return@awaitEachGesture
+                            }
                             when {
-                                tap.x < size.width / 3f -> turnPage(forward = false)
-                                tap.x > size.width * 2 / 3f -> turnPage(forward = true)
+                                up.position.x < size.width / 3f -> turnPage(forward = false)
+                                up.position.x > size.width * 2 / 3f -> turnPage(forward = true)
                             }
                         }
                     },
@@ -292,14 +364,29 @@ fun ReaderScreen(
                         currentMatch,
                         theme.accent.copy(alpha = 0.3f),
                         theme.accent.copy(alpha = 0.7f),
+                        placed.filter { it.second.first == index }.map { (h, at) -> at.second to HIGHLIGHT_COLORS[h.color.coerceIn(HIGHLIGHT_COLORS.indices)] },
                     )
                     when (block) {
-                        is ReaderBlock.Paragraph -> Text(
-                            text,
-                            fontFamily = font,
-                            fontSize = fontSize.sp,
-                            lineHeight = settings.lineSpacing.em,
-                            modifier = shade.padding(bottom = 14.dp),
+                        // A read-only text field, as it is the one text whose selection the app can see.
+                        is ReaderBlock.Paragraph -> BasicTextField(
+                            value = TextFieldValue(text, selection?.takeIf { it.first == index }?.second ?: TextRange.Zero),
+                            onValueChange = { value ->
+                                selection = if (value.selection.collapsed) {
+                                    selection?.takeIf { it.first != index }
+                                } else {
+                                    index to value.selection
+                                }
+                            },
+                            readOnly = true,
+                            textStyle = TextStyle(
+                                color = theme.ink,
+                                fontFamily = font,
+                                fontSize = fontSize.sp,
+                                lineHeight = settings.lineSpacing.em,
+                            ),
+                            modifier = shade
+                                .padding(bottom = 14.dp)
+                                .onFocusChanged { if (!it.isFocused && selection?.first == index) selection = null },
                         )
                         is ReaderBlock.Heading -> Text(
                             text,
@@ -349,6 +436,29 @@ fun ReaderScreen(
     }
     if (showTextSettings) {
         TextSettingsSheet(settings, onDismiss = { showTextSettings = false })
+    }
+}
+
+/** Shown while text is selected: a colour to highlight it in, or Remove for the highlights it touches. */
+@Composable
+private fun HighlightBar(canRemove: Boolean, onColor: (Int) -> Unit, onRemove: () -> Unit, onClose: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onClose) {
+            Icon(painterResource(R.drawable.ic_close), contentDescription = "Cancel")
+        }
+        Text("Highlight", fontSize = 16.sp, modifier = Modifier.padding(end = 8.dp))
+        HIGHLIGHT_COLORS.forEachIndexed { i, color ->
+            Box(
+                Modifier
+                    .padding(6.dp)
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(color.copy(alpha = 1f))
+                    .clickable(onClickLabel = "Highlight in ${HIGHLIGHT_NAMES[i]}") { onColor(i) },
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        if (canRemove) TextButton(onClick = onRemove) { Text("Remove") }
     }
 }
 

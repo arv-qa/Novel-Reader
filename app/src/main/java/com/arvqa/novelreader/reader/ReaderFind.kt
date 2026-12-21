@@ -24,7 +24,10 @@ internal fun findMatches(texts: List<String>, query: String): List<FindMatch> {
     }
 }
 
-/** [text] of block [block] with its matches shaded in [shade], and the [current] match in [currentShade]. */
+/**
+ * [text] of block [block] with its [marks] (saved highlights) in their colours, then its
+ * matches shaded in [shade], and the [current] match in [currentShade].
+ */
 internal fun highlightMatches(
     text: String,
     block: Int,
@@ -33,8 +36,10 @@ internal fun highlightMatches(
     current: FindMatch?,
     shade: Color,
     currentShade: Color,
+    marks: List<Pair<IntRange, Color>> = emptyList(),
 ): AnnotatedString = buildAnnotatedString {
     append(text)
+    marks.forEach { (range, color) -> addStyle(SpanStyle(background = color), range.first, range.last + 1) }
     matches.forEach { match ->
         if (match.block == block) {
             addStyle(SpanStyle(background = if (match == current) currentShade else shade), match.start, match.start + length)
