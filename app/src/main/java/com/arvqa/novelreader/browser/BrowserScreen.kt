@@ -76,6 +76,10 @@ import com.arvqa.novelreader.home.RecentSiteIcons
 import com.arvqa.novelreader.home.RecentSites
 import com.arvqa.novelreader.library.LibraryScreen
 import com.arvqa.novelreader.reader.ReaderScreen
+import com.arvqa.novelreader.reader.TEXT_AT_TOP_SCRIPT
+import com.arvqa.novelreader.reader.blockAt
+import com.arvqa.novelreader.reader.scrollToTextScript
+import com.arvqa.novelreader.reader.textOf
 import com.arvqa.novelreader.settings.SearchEngine
 import com.arvqa.novelreader.settings.SearchEngineDialog
 import com.arvqa.novelreader.settings.Settings
@@ -187,33 +191,38 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     fun openReader(retries: Int = 0) {
         val view = tabs.selected.webView ?: return
         loadingChapter = true
-        view.evaluateJavascript("document.documentElement.outerHTML") { json ->
-            val url = view.url.orEmpty()
-            val html = JSONTokener(json).nextValue() as? String
-            scope.launch {
-                val result = html?.let { withContext(Dispatchers.Default) { ChapterExtractor.extract(it, url) } }
-                    ?: ExtractionResult.Failed("This page has no content yet")
-                if (result !is ExtractionResult.Success && retries > 0) {
-                    delay(RETRY_DELAY_MS)
-                    openReader(retries - 1)
-                    return@launch
-                }
-                val extracted = when (result) {
-                    is ExtractionResult.Success -> result.chapter
-                    is ExtractionResult.LowConfidence -> {
-                        Toast.makeText(context, "${result.reason}. If text is missing, switch back to the web page.", Toast.LENGTH_LONG).show()
-                        result.chapter
+        view.evaluateJavascript(TEXT_AT_TOP_SCRIPT) { topJson ->
+            val textAtTop = JSONTokener(topJson).nextValue() as? String ?: ""
+            view.evaluateJavascript("document.documentElement.outerHTML") { json ->
+                val url = view.url.orEmpty()
+                val html = JSONTokener(json).nextValue() as? String
+                scope.launch {
+                    val result = html?.let { withContext(Dispatchers.Default) { ChapterExtractor.extract(it, url) } }
+                        ?: ExtractionResult.Failed("This page has no content yet")
+                    if (result !is ExtractionResult.Success && retries > 0) {
+                        delay(RETRY_DELAY_MS)
+                        openReader(retries - 1)
+                        return@launch
                     }
-                    is ExtractionResult.Failed -> {
-                        Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
-                        null
+                    val extracted = when (result) {
+                        is ExtractionResult.Success -> result.chapter
+                        is ExtractionResult.LowConfidence -> {
+                            Toast.makeText(context, "${result.reason}. If text is missing, switch back to the web page.", Toast.LENGTH_LONG).show()
+                            result.chapter
+                        }
+                        is ExtractionResult.Failed -> {
+                            Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
+                            null
+                        }
                     }
+                    val reason = (result as? ExtractionResult.LowConfidence)?.reason ?: (result as? ExtractionResult.Failed)?.reason
+                    SessionLog.log("Reader: ${result::class.simpleName}, ${extracted?.blocks?.size ?: 0} blocks, next ${extracted?.nextUrl != null}${reason?.let { ", $it" }.orEmpty()}")
+                    // A page scrolled down opens Reader Mode at the same text, otherwise at the saved place.
+                    startParagraph = extracted?.let { blockAt(it.blocks.map(::textOf), textAtTop) }
+                        ?: extracted?.let { progress.get(normalizeUrl(it.url))?.paragraphIndex } ?: 0
+                    loadingChapter = false
+                    chapter = extracted
                 }
-                val reason = (result as? ExtractionResult.LowConfidence)?.reason ?: (result as? ExtractionResult.Failed)?.reason
-                SessionLog.log("Reader: ${result::class.simpleName}, ${extracted?.blocks?.size ?: 0} blocks, next ${extracted?.nextUrl != null}${reason?.let { ", $it" }.orEmpty()}")
-                startParagraph = extracted?.let { progress.get(normalizeUrl(it.url))?.paragraphIndex } ?: 0
-                loadingChapter = false
-                chapter = extracted
             }
         }
     }
@@ -463,6 +472,12 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     }
                 },
                 onBack = { chapter = null },
+                onClose = { url, text ->
+                    val view = tabs.selected.webView
+                    if (view != null && normalizeUrl(view.url.orEmpty()) == normalizeUrl(url)) {
+                        view.evaluateJavascript(scrollToTextScript(text), null)
+                    }
+                },
                 onOpen = { url ->
                     tabs.selected.readAfterLoad = true
                     loadingChapter = true

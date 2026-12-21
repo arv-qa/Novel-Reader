@@ -93,7 +93,8 @@ import kotlinx.coroutines.launch
  * and reports the paragraph at the top as the reader scrolls. Read aloud saves its
  * progress only with [saveProgress], which is off in incognito tabs. Text selected in a
  * paragraph can be highlighted: [highlights] are this chapter's, and [onHighlight] and
- * [onRemoveHighlights] save and delete them.
+ * [onRemoveHighlights] save and delete them. When Reader Mode closes, [onClose] gets the
+ * text of the paragraph at the top, so the web page can scroll to it.
  */
 @Composable
 fun ReaderScreen(
@@ -104,6 +105,7 @@ fun ReaderScreen(
     saveProgress: Boolean,
     onProgress: (paragraph: Int, percent: Float) -> Unit,
     onBack: () -> Unit,
+    onClose: (chapterUrl: String, paragraphText: String) -> Unit,
     onOpen: (url: String) -> Unit,
     highlights: List<Highlight>,
     onHighlight: (Highlight) -> Unit,
@@ -118,6 +120,16 @@ fun ReaderScreen(
             val info = listState.layoutInfo
             val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
             if (info.totalItemsCount == 0) 0f else (last + 1f) / info.totalItemsCount
+        }
+    }
+
+    val current by rememberUpdatedState(chapter to listState)
+    val close by rememberUpdatedState(onClose)
+    DisposableEffect(Unit) {
+        onDispose {
+            val (shown, state) = current
+            val block = (state.firstVisibleItemIndex - listOfNotNull(shown.novelTitle, shown.chapterTitle).size).coerceAtLeast(0)
+            shown.blocks.getOrNull(block)?.let { close(shown.url, textOf(it)) }
         }
     }
 
