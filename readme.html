@@ -140,9 +140,9 @@
 
 <h3>Install the app</h3>
 <ol>
-  <li>Get the NovelReader <code>.apk</code> file onto your phone. If you test builds from GitHub, open the repository's <strong>Actions</strong> tab, choose the latest <strong>Build</strong> run, and download <code>novelreader-debug-apk</code> from the <strong>Artifacts</strong> list at the bottom of its Summary page. It arrives as a .zip: unzip it to get <code>app-debug.apk</code>.</li>
+  <li>On your phone, open the <a href="https://github.com/arv-qa/Novel-Reader/releases/latest">latest NovelReader release</a> and tap <code>NovelReader-v3.0.0.apk</code> (the number is the version) under <strong>Assets</strong> to download it.</li>
   <li>Open the .apk file. If Android asks, allow your browser or file manager to <em>install unknown apps</em>, then go back and tap <strong>Install</strong>.</li>
-  <li>When a newer version comes along, install it the same way. It installs over the old one and keeps your Library and reading progress.</li>
+  <li>When a newer version comes along, install it the same way. It installs over the old one and keeps your Library and reading progress. See <a href="#updates">Updates and feedback</a>.</li>
 </ol>
 
 <h3>Read your first chapter</h3>
@@ -198,6 +198,14 @@
 <h2>Back up and restore</h2>
 <p>Tap <strong>⋮ &gt; Back up</strong> to save your reading progress, bookmarks, history and settings as one file, wherever you choose. On a new phone, or after reinstalling, tap <strong>⋮ &gt; Restore from backup</strong> and pick that file. Anything already on the phone keeps whichever copy is newer.</p>
 
+<h2 id="updates">Updates and feedback</h2>
+<ul>
+  <li><strong>Update notices:</strong> once a day, when the phone is online, NovelReader checks for a new version. When one is out, a notification says <em>NovelReader vX is available</em>; tap it to download the new .apk, then open it to install.</li>
+  <li><strong>What's new:</strong> the first time you open the app after an update, it shows that version's release notes once.</li>
+  <li><strong>About and updates:</strong> tap <strong>⋮ &gt; About and updates</strong> to see your version, when it was last updated, and the licence. Tap <strong>Check for updates</strong> to check now, and <strong>Download</strong> when a newer version is offered. <strong>Release notes</strong> opens the full list of versions.</li>
+  <li><strong>Send feedback:</strong> tap <strong>⋮ &gt; Send feedback</strong> to report a problem or suggest an idea. It opens a GitHub form with your app version, Android version, phone model and the page you were on already filled in. Sign in to GitHub, describe what happened, attach screenshots if they help, and submit.</li>
+</ul>
+
 <h2>Tips</h2>
 <ul>
   <li><strong>"No chapter text found on this page"?</strong> Reader Mode works on chapter pages. On a home page or chapter list, open a chapter first. If a chapter page still shows this message, read it in Clean Web.</li>
@@ -205,6 +213,84 @@
   <li><strong>A page looks wrong or a button does nothing?</strong> Some sites need their own scripts or pop-ups to work. Switch to Normal Web for that page.</li>
   <li><strong>Previous or Next is greyed out?</strong> NovelReader couldn't find a link to that chapter on the page. Go back to the web page and use the site's own links.</li>
   <li><strong>Login-only chapters</strong> work like any browser: sign in on the site, then read as usual.</li>
+</ul>
+
+<h2 id="versions">Version history</h2>
+<p>Newest first. Each version installs over the one before and keeps your data.</p>
+
+<h3>3.0.0 (21 December 2026)</h3>
+<ul>
+  <li><strong>Tabs.</strong> Keep several pages open at once. Tap the square with a number, next to Refresh, to see your tabs, switch between them, close them or start a new one.</li>
+  <li><strong>Open links in a new tab.</strong> Press and hold a link on a page to open it in a new tab, in a background tab that waits for you, or in an incognito tab.</li>
+  <li><strong>Incognito tabs.</strong> Pages in an incognito tab leave no history, recent sites or reading progress, and keep their cookies apart from your normal tabs. Closing the last incognito tab deletes them.</li>
+  <li><strong>Open from the Library.</strong> Press and hold a novel, bookmark or history entry to open it in a new tab or an incognito tab.</li>
+  <li><strong>Turning the phone keeps your pages.</strong> Rotating the screen no longer reloads the page you are reading.</li>
+</ul>
+
+<h3>2.1.3 (21 December 2026)</h3>
+<p>2.1.2 was prepared but never published; 2.1.3 carries its changes.</p>
+<ul>
+  <li><strong>Full chapters on webnovel and similar sites.</strong> Reader Mode shows the whole chapter on sites that wrap each paragraph in several layers, which used to show only one paragraph.</li>
+  <li><strong>Sites that refused the app now open.</strong> NovelReader identifies itself to sites the way Chrome does, so sites such as noveldex that turned away in-app browsers can load.</li>
+  <li><strong>Normal Web is the default.</strong> Sites open as their owners built them, so every site loads. Pick Clean Web from the mode button to filter out ads; NovelReader remembers it for that site.</li>
+  <li><strong>A smaller app.</strong> The download shrank from about 34 MB to about 7 MB.</li>
+</ul>
+
+<h3>2.1.1 (21 December 2026)</h3>
+<ul>
+  <li><strong>Reader Mode opens only when you ask.</strong> It no longer opens by itself on a site where you picked it before. Previous, Next and Continue still keep you in it.</li>
+  <li><strong>Full chapters on more sites.</strong> Reader Mode finds the whole chapter on sites that mark paragraphs without the usual paragraph tags.</li>
+</ul>
+
+<h3>2.1.0 (21 December 2026)</h3>
+<ul>
+  <li><strong>Search from the address bar.</strong> Type any words to search for them. Google is the default; pick DuckDuckGo or Bing from <strong>⋮ &gt; Search engine</strong>.</li>
+  <li><strong>Refresh button</strong> on the right of the address bar.</li>
+  <li><strong>Helpful error pages.</strong> When a page won't load, NovelReader says why and offers what to try next.</li>
+  <li><strong>wtr-lab chapters in Reader Mode</strong>, with working Previous and Next.</li>
+</ul>
+
+<h3>2.0.0 (21 December 2026)</h3>
+<ul>
+  <li><strong>Text settings.</strong> Tap <strong>Aa</strong> in Reader Mode to change the text size, line spacing and font.</li>
+  <li><strong>Dark and black themes</strong> for Reader Mode, next to Sepia in the Aa sheet.</li>
+  <li><strong>Turn pages with a tap or the volume keys.</strong></li>
+  <li><strong>Go straight on to the next chapter</strong> by scrolling past the end of one.</li>
+  <li><strong>Each site remembers its mode.</strong></li>
+  <li><strong>History and search.</strong> A History tab in the Library with the last 90 days, and a search box for novels, bookmarks and history.</li>
+  <li><strong>Read aloud</strong> with ▶ in Reader Mode, even with the screen off.</li>
+  <li><strong>Back up and restore</strong> your progress, bookmarks, history and settings from the ⋮ menu.</li>
+</ul>
+
+<h3>1.0.3 (21 December 2026)</h3>
+<ul>
+  <li><strong>A new home screen</strong> with the address bar in the middle and your recent sites below it as icons.</li>
+  <li><strong>Remove a site</strong> by pressing and holding its icon.</li>
+  <li><strong>Home button.</strong> On a page the address bar moves to the top with a Home button; the page stays open underneath.</li>
+</ul>
+
+<h3>1.0.2 (21 December 2026)</h3>
+<ul>
+  <li><strong>Send feedback</strong> from the ⋮ menu, with screenshots, through a GitHub form.</li>
+  <li><strong>About screen</strong> with your version and a Check for updates button.</li>
+  <li>The address bar shows before any page is open.</li>
+</ul>
+
+<h3>1.0.1 (21 December 2026)</h3>
+<ul>
+  <li>The app stays light when the phone is in dark mode.</li>
+  <li><strong>Update notices.</strong> NovelReader checks for new versions daily and shows what's new after an update.</li>
+</ul>
+
+<h3>1.0.0 (18 December 2026)</h3>
+<p>The first release.</p>
+<ul>
+  <li><strong>Clean Web</strong> blocks ads and trackers with the EasyList and EasyPrivacy lists and hides leftover ad blocks.</li>
+  <li><strong>Pop-up and redirect protection</strong> against pop-up windows, surprise redirects, Play Store links and floods of dialogs.</li>
+  <li><strong>Reader Mode</strong> shows just the chapter text in a sepia layout, with Previous and Next.</li>
+  <li><strong>Normal Web</strong> shows the original site, and the <strong>Browse Mode switcher</strong> moves between the three modes.</li>
+  <li><strong>Library and bookmarks</strong>, with Continue to reopen a novel where you left off.</li>
+  <li>Bottom bar with Back, Forward, Bookmark and Library.</li>
 </ul>
 
 <footer>
