@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -15,13 +16,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -33,23 +38,32 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.arvqa.novelreader.R
 import com.arvqa.novelreader.data.AppDatabase
+import com.arvqa.novelreader.data.HISTORY_DAYS
+import com.arvqa.novelreader.settings.Settings
 import kotlinx.coroutines.launch
 
 /**
- * The novels being read (the latest chapter of each, from reading progress) and the
- * saved pages. [onContinue] reopens a chapter in Reader Mode; [onOpen] opens a page.
+ * The novels being read (the latest chapter of each, from reading progress), the saved
+ * pages and the pages visited, with a search box that filters all three by title or URL.
+ * [onContinue] reopens a chapter in Reader Mode; [onOpen] opens a page.
  */
 @Composable
 fun LibraryScreen(
     database: AppDatabase,
+    settings: Settings,
     onContinue: (url: String) -> Unit,
     onOpen: (url: String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val novels by remember { database.chapterProgress().novels() }.collectAsState(emptyList())
-    val bookmarks by remember { database.bookmarks().all() }.collectAsState(emptyList())
+    val allNovels by remember { database.chapterProgress().novels() }.collectAsState(emptyList())
+    val allBookmarks by remember { database.bookmarks().all() }.collectAsState(emptyList())
+    val allHistory by remember { database.history().all() }.collectAsState(emptyList())
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val novels = allNovels.filter { matches(query, it.novelTitle, it.chapterTitle, it.chapterUrl) }
+    val bookmarks = allBookmarks.filter { matches(query, it.title, it.url) }
+    val history = allHistory.filter { matches(query, it.title, it.url) }
     val scope = rememberCoroutineScope()
 
     Surface(modifier.fillMaxSize()) {
@@ -60,12 +74,20 @@ fun LibraryScreen(
                 }
                 Text("Library", style = MaterialTheme.typography.titleLarge)
             }
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Search by title or address") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            )
             PrimaryTabRow(selectedTabIndex = tab) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Novels") })
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Bookmarks") })
+                Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("History") })
             }
             if (tab == 0) {
-                if (novels.isEmpty()) Empty("Novels you read in Reader Mode show up here.")
+                if (novels.isEmpty()) Empty(if (query.isBlank()) "Novels you read in Reader Mode show up here." else "No novels match.")
                 LazyColumn {
                     items(novels, key = { it.chapterUrl }) { novel ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp)) {
@@ -86,8 +108,8 @@ fun LibraryScreen(
                         HorizontalDivider()
                     }
                 }
-            } else {
-                if (bookmarks.isEmpty()) Empty("Pages you bookmark show up here.")
+            } else if (tab == 1) {
+                if (bookmarks.isEmpty()) Empty(if (query.isBlank()) "Pages you bookmark show up here." else "No bookmarks match.")
                 LazyColumn {
                     items(bookmarks, key = { it.key }) { bookmark ->
                         Row(
@@ -105,9 +127,45 @@ fun LibraryScreen(
                         HorizontalDivider()
                     }
                 }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp)) {
+                    Text("Record history", modifier = Modifier.padding(end = 12.dp))
+                    Switch(checked = settings.historyEnabled, onCheckedChange = { settings.historyEnabled = it })
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { scope.launch { database.history().clear() } }, enabled = allHistory.isNotEmpty()) {
+                        Text("Clear history")
+                    }
+                }
+                HorizontalDivider()
+                if (history.isEmpty()) {
+                    Empty(if (query.isBlank()) "Pages you visit in the last $HISTORY_DAYS days show up here." else "No history matches.")
+                }
+                LazyColumn {
+                    items(history, key = { it.id }) { entry ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().clickable { onOpen(entry.url) }.padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(entry.title ?: entry.url, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                                Text(entry.url, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            IconButton(onClick = { scope.launch { database.history().delete(entry.id) } }) {
+                                Icon(painterResource(R.drawable.ic_close), contentDescription = "Remove from history")
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
             }
         }
     }
+}
+
+/** Whether any of [fields] contains every word of [query], ignoring case. A blank query matches all. */
+internal fun matches(query: String, vararg fields: String?): Boolean {
+    val words = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    return words.all { word -> fields.any { it?.contains(word, ignoreCase = true) == true } }
 }
 
 @Composable
