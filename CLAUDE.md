@@ -4,7 +4,7 @@ Guidance for anyone, human or AI, writing code in this repository.
 
 ## Project
 
-NovelReader is an ad-free Android browser for web novels, with three modes: Clean Web (filtered, default), Reader (native extracted chapter) and Normal Web (unfiltered fallback).
+NovelReader is an ad-free Android browser for web novels, with three modes: Clean Web (filtered), Reader (native extracted chapter) and Normal Web (unfiltered, default).
 
 - Kotlin, Jetpack Compose, MVVM. One `:app` module organized by package, plus one `:adblock` module for the native filter library.
 - Only the browser engine and the filter engine sit behind interfaces. Don't add others without a reason.

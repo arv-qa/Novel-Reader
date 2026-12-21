@@ -101,7 +101,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     var onHome by rememberSaveable { mutableStateOf(true) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var client by remember { mutableStateOf<CleanWebViewClient?>(null) }
-    var mode by rememberSaveable { mutableStateOf(BrowseMode.Clean) }
+    var mode by rememberSaveable { mutableStateOf(BrowseMode.Normal) }
     var showModes by remember { mutableStateOf(false) }
     // Reader Mode is open while chapter is set; mode stays the web mode underneath it.
     var chapter by remember { mutableStateOf<Chapter?>(null) }
@@ -118,7 +118,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     /** Opens [url] from the app's own UI, which counts as a user navigation, in its site's web mode. */
     fun load(url: String) {
         onHome = false
-        mode = if (settings.modeFor(url) == BrowseMode.Normal) BrowseMode.Normal else BrowseMode.Clean
+        mode = settings.modeFor(url)
         client?.filtering = mode == BrowseMode.Clean
         client?.userNavigated()
         webView?.loadUrl(url)
