@@ -25,6 +25,13 @@ enum class ReaderTheme(val label: String, val paper: Color, val ink: Color, val 
     Black("Black", Color(0xFF000000), Color(0xFFB8B4AC), Color(0xFF262626), Color(0xFF4A6345)),
 }
 
+/** Where words typed in the address bar are searched. Google is the default. */
+enum class SearchEngine(val label: String, val searchUrl: String) {
+    Google("Google", "https://www.google.com/search?q="),
+    DuckDuckGo("DuckDuckGo", "https://duckduckgo.com/?q="),
+    Bing("Bing", "https://www.bing.com/search?q="),
+}
+
 val FONT_SIZES = 14..28 step 2
 val LINE_SPACINGS = listOf(1.3f, 1.6f, 1.9f)
 
@@ -94,6 +101,14 @@ class Settings(context: Context) {
             prefs.edit().putBoolean(HISTORY_ENABLED, value).apply()
         }
 
+    private var searchEngineState by mutableStateOf(enumOr(prefs.getString(SEARCH_ENGINE, null), SearchEngine.Google))
+    var searchEngine: SearchEngine
+        get() = searchEngineState
+        set(value) {
+            searchEngineState = value
+            prefs.edit().putString(SEARCH_ENGINE, value.name).apply()
+        }
+
     private var siteModes = parseSiteModes(prefs.getString(SITE_MODES, "").orEmpty())
 
     /** The mode last chosen for [url]'s site; Clean Web when none was. */
@@ -114,6 +129,7 @@ class Settings(context: Context) {
         .put(PAGE_TURNING, pageTurning)
         .put(AUTO_CONTINUE, autoContinue)
         .put(HISTORY_ENABLED, historyEnabled)
+        .put(SEARCH_ENGINE, searchEngine.name)
         .put(SITE_MODES, formatSiteModes(siteModes))
 
     /** Takes the settings from a backup, keeping the current value of any it lacks; site modes are added. */
@@ -125,6 +141,7 @@ class Settings(context: Context) {
         pageTurning = json.optBoolean(PAGE_TURNING, pageTurning)
         autoContinue = json.optBoolean(AUTO_CONTINUE, autoContinue)
         historyEnabled = json.optBoolean(HISTORY_ENABLED, historyEnabled)
+        searchEngine = enumOr(json.optString(SEARCH_ENGINE), searchEngine)
         siteModes = siteModes + parseSiteModes(json.optString(SITE_MODES))
         prefs.edit().putString(SITE_MODES, formatSiteModes(siteModes)).apply()
     }
@@ -138,6 +155,7 @@ class Settings(context: Context) {
         const val AUTO_CONTINUE = "auto_continue"
         const val SITE_MODES = "site_modes"
         const val HISTORY_ENABLED = "history_enabled"
+        const val SEARCH_ENGINE = "search_engine"
     }
 }
 
