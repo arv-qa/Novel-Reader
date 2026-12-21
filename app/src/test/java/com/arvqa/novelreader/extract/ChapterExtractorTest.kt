@@ -101,4 +101,34 @@ class ChapterExtractorTest {
         assertEquals("https://wtr-lab.com/en/novel/1/s/chapter-832", chapter.prevUrl)
         assertEquals(null, chapter.nextUrl)
     }
+
+    private val line = "The demons watched the star map in silence. "
+
+    private fun genericPage(chapter: String) = """<html><head><title>Chapter 9</title></head><body>
+        <ul class="menu">${(1..20).joinToString("") { "<li><a href=\"/n$it\">Novel number $it of the month</a></li>" }}</ul>
+        <div class="sidebar"><p>${line.repeat(3)}</p></div>
+        $chapter
+        <div class="footer"><a href="/c8">Previous</a><a href="/c10">Next</a></div></body></html>"""
+
+    private fun paragraphsOf(page: String) =
+        (ChapterExtractor.extract(page, "https://novels.example/c9") as ExtractionResult.Success).chapter
+            .blocks.filterIsInstance<ReaderBlock.Paragraph>().map { it.text }
+
+    @Test
+    fun paragraphsMarkedByDivsAreReadInFull() {
+        val texts = paragraphsOf(genericPage("<main><div class=\"text\">" + (1..10).joinToString("") { "<div>Line $it. ${line.repeat(it)}</div>" } + "</div></main>"))
+        assertEquals((1..10).map { "Line $it." }, texts.map { it.substringBefore(" The") })
+    }
+
+    @Test
+    fun paragraphsWrappedOneByOneAreReadInFull() {
+        val texts = paragraphsOf(genericPage("<article>" + (1..10).joinToString("") { "<div class=\"p\"><p>Line $it. ${line.repeat(it)}</p></div>" } + "</article>"))
+        assertEquals(10, texts.size)
+    }
+
+    @Test
+    fun paragraphsSplitByLineBreaksAreReadInFull() {
+        val texts = paragraphsOf(genericPage("<div id=\"content\">" + (1..10).joinToString("<br><br>") { "Line $it. ${line.repeat(it)}" } + "</div>"))
+        assertEquals(10, texts.size)
+    }
 }

@@ -79,11 +79,31 @@ object ChapterExtractor {
     private fun text(doc: Document, selector: String?): String? =
         selector?.let { doc.selectFirst(it)?.text()?.ifBlank { null } }
 
-    /** The element whose own child paragraphs and line breaks hold the most text. */
-    private fun densestElement(doc: Document): Element? =
-        doc.body().select("*")
-            .maxByOrNull { el -> el.children().filter { it.tagName() == "p" }.sumOf { it.text().length } + el.ownText().length }
-            ?.takeIf { it.text().isNotBlank() }
+    /**
+     * The element holding the most chapter text. Each text block (a block element with no
+     * block inside it, such as a <p> or a one-line <div>) adds its text, less its link text,
+     * to its parent and half of it to its grandparent, so paragraphs count whatever tag marks
+     * them and however they are wrapped. A block that splits its text with <br> holds the
+     * paragraphs itself, so it keeps its own text and its parent gets the half.
+     */
+    private fun densestElement(doc: Document): Element? {
+        val scores = LinkedHashMap<Element, Int>()
+        fun add(el: Element?, score: Int) {
+            if (el != null && score > 0) scores[el] = (scores[el] ?: 0) + score
+        }
+        for (el in doc.body().select("*")) {
+            if (!el.isBlock || el.children().any { it.isBlock }) continue
+            val length = el.text().length - el.select("a").sumOf { it.text().length }
+            if (el.selectFirst("br") != null) {
+                add(el, length)
+                add(el.parent(), length / 2)
+            } else {
+                add(el.parent(), length)
+                add(el.parent()?.parent(), length / 2)
+            }
+        }
+        return scores.maxByOrNull { it.value }?.key?.takeIf { it.text().isNotBlank() }
+    }
 
     /**
      * Splits [content] into blocks at block elements and line breaks: novel blogs mark

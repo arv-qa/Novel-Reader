@@ -111,10 +111,15 @@ class Settings(context: Context) {
 
     private var siteModes = parseSiteModes(prefs.getString(SITE_MODES, "").orEmpty())
 
-    /** The mode last chosen for [url]'s site; Clean Web when none was. */
-    fun modeFor(url: String): BrowseMode = siteKey(url)?.let { siteModes[it] } ?: BrowseMode.Clean
+    /**
+     * The web mode last chosen for [url]'s site; Clean Web when none was. Reader is never
+     * remembered, so it opens only when asked: a Reader saved by version 2.1.0 reads as Clean Web.
+     */
+    fun modeFor(url: String): BrowseMode =
+        siteKey(url)?.let { siteModes[it] }?.takeIf { it != BrowseMode.Reader } ?: BrowseMode.Clean
 
     fun rememberMode(url: String, mode: BrowseMode) {
+        if (mode == BrowseMode.Reader) return
         val key = siteKey(url) ?: return
         siteModes = if (mode == BrowseMode.Clean) siteModes - key else siteModes + (key to mode)
         prefs.edit().putString(SITE_MODES, formatSiteModes(siteModes)).apply()
