@@ -1,8 +1,9 @@
 name: Build
 
 # One build per version: run it by hand (Actions > Build > Run workflow) once all
-# PRs for the version are merged, for a debug APK to try. Pushing a tag v<versionName>
+# PRs for the version are merged, for a debug APK to try. A tag v<versionName>
 # (for example v1.0.0) builds the signed release APK and publishes a GitHub Release.
+# The Release workflow makes that tag and runs this on it when versionName changes on main.
 on:
   workflow_dispatch:
   push:
@@ -79,7 +80,9 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "NovelReader-$GITHUB_REF_NAME.apk" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" "NovelReader-$GITHUB_REF_NAME.apk" --title "NovelReader $GITHUB_REF_NAME" --generate-notes
+            NOTES="docs/releases/$GITHUB_REF_NAME.md"
+            if [ -f "$NOTES" ]; then NOTES_ARG=(--notes-file "$NOTES"); else NOTES_ARG=(--generate-notes); fi
+            gh release create "$GITHUB_REF_NAME" "NovelReader-$GITHUB_REF_NAME.apk" --title "NovelReader $GITHUB_REF_NAME" "${NOTES_ARG[@]}"
           fi
 
       # The Room schema a build exports, to check in before the next schema change.
