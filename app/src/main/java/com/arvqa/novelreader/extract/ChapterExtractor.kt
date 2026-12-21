@@ -32,13 +32,15 @@ object ChapterExtractor {
         val nextUrl = block?.nextUrl ?: next?.absUrl("href")?.ifBlank { null }
         // Chapter links inside the text become the Reader's own buttons.
         listOfNotNull(prev, next).filter { it.parents().contains(content) }.forEach { it.remove() }
-        val blocks = blocks(content)
+        val novelTitle = text(doc, if (blogger) ".header-widget h1, #header h1" else null)
+            ?: doc.selectFirst("meta[property=og:site_name]")?.attr("content")?.ifBlank { null }
+        val chapterTitle = text(doc, if (blogger) ".post-title, h1.entry-title" else "h1")
+            ?: doc.title().ifBlank { null }
+        val blocks = withoutRepeats(blocks(content), chapterTitle)
         val chapter = Chapter(
             url = url,
-            novelTitle = text(doc, if (blogger) ".header-widget h1, #header h1" else null)
-                ?: doc.selectFirst("meta[property=og:site_name]")?.attr("content")?.ifBlank { null },
-            chapterTitle = text(doc, if (blogger) ".post-title, h1.entry-title" else "h1")
-                ?: doc.title().ifBlank { null },
+            novelTitle = novelTitle,
+            chapterTitle = chapterTitle,
             blocks = blocks,
             prevUrl = prevUrl,
             nextUrl = nextUrl,
@@ -150,6 +152,23 @@ object ChapterExtractor {
     }
 
     /**
+     * [blocks] without the chapter title at the top, which the Reader already shows, and
+     * without a long paragraph seen before: pages that hold the text twice, such as a
+     * hidden phone copy, would otherwise show it twice. Short lines such as "***" may repeat.
+     */
+    internal fun withoutRepeats(blocks: List<ReaderBlock>, chapterTitle: String?): List<ReaderBlock> {
+        val seen = HashSet<String>()
+        return blocks.filterIndexed { i, block ->
+            val text = block.text
+            when {
+                i == 0 && text.equals(chapterTitle, ignoreCase = true) -> false
+                text.length < MIN_REPEAT -> true
+                else -> seen.add(text)
+            }
+        }
+    }
+
+    /**
      * A link whose text reads as the next or previous chapter, inside the content first,
      * then anywhere on the page, then rel=next/prev, then the [fallback] selector.
      */
@@ -166,6 +185,7 @@ object ChapterExtractor {
 
     private const val MIN_TEXT = 500
     private const val MIN_PARAGRAPHS = 5
+    private const val MIN_REPEAT = 40
     private const val STRIPPED = "script, style, noscript, iframe, form, button, input, select, textarea, svg, ins.adsbygoogle"
     private const val BLOGGER_REMOVE = ".post-share-buttons, .post-footer, #comments, .sidebar"
     private val CHAPTER_URL = Regex("/chapter-(\\d+)/?(?=[?#]|$)")

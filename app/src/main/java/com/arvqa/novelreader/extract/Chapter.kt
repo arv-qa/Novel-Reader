@@ -16,6 +16,8 @@ data class Chapter(
 )
 
 sealed interface ReaderBlock {
-    data class Paragraph(val text: String) : ReaderBlock
-    data class Heading(val text: String) : ReaderBlock
+    val text: String
+
+    data class Paragraph(override val text: String) : ReaderBlock
+    data class Heading(override val text: String) : ReaderBlock
 }

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.ViewGroup
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -199,12 +200,17 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                 }
                 val extracted = when (result) {
                     is ExtractionResult.Success -> result.chapter
-                    is ExtractionResult.LowConfidence -> result.chapter
+                    is ExtractionResult.LowConfidence -> {
+                        Toast.makeText(context, "${result.reason}. If text is missing, switch back to the web page.", Toast.LENGTH_LONG).show()
+                        result.chapter
+                    }
                     is ExtractionResult.Failed -> {
                         Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
                         null
                     }
                 }
+                // For diagnosing a site with adb logcat: which result, and what the Reader got.
+                Log.i("Reader", "${result::class.simpleName} $url: ${extracted?.blocks?.size ?: 0} blocks, prev ${extracted?.prevUrl}, next ${extracted?.nextUrl}")
                 startParagraph = extracted?.let { progress.get(normalizeUrl(it.url))?.paragraphIndex } ?: 0
                 loadingChapter = false
                 chapter = extracted
