@@ -62,7 +62,11 @@ class Downloads(private val app: NovelReaderApp) {
                         dao.insertChapters(new)
                         dao.updateChapters(known)
                     }
-                    SessionLog.log("Download check: ${check.report.outcome}")
+                    val report = check.report
+                    SessionLog.log(
+                        "Download check: ${report.outcome}, ${report.discovered} chapters on ${report.pages} pages, ${report.inferred} worked out, " +
+                            "${report.passed} of ${report.samples.size} samples read, problem ${report.problem}, stopped by ${report.stop}",
+                    )
                 }
             } catch (e: Exception) {
                 SessionLog.log("Download check failed: ${e.javaClass.simpleName}")
