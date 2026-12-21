@@ -83,6 +83,16 @@ class Settings(context: Context) {
             prefs.edit().putBoolean(AUTO_CONTINUE, value).apply()
         }
 
+    private var historyEnabledState by mutableStateOf(prefs.getBoolean(HISTORY_ENABLED, true))
+
+    /** Whether visited pages are recorded in the Library's History. */
+    var historyEnabled: Boolean
+        get() = historyEnabledState
+        set(value) {
+            historyEnabledState = value
+            prefs.edit().putBoolean(HISTORY_ENABLED, value).apply()
+        }
+
     private var siteModes = parseSiteModes(prefs.getString(SITE_MODES, "").orEmpty())
 
     /** The mode last chosen for [url]'s site; Clean Web when none was. */
@@ -102,6 +112,7 @@ class Settings(context: Context) {
         const val PAGE_TURNING = "page_turning"
         const val AUTO_CONTINUE = "auto_continue"
         const val SITE_MODES = "site_modes"
+        const val HISTORY_ENABLED = "history_enabled"
     }
 }
 

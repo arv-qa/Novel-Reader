@@ -54,6 +54,7 @@ import com.arvqa.novelreader.adblock.FilterEngine
 import com.arvqa.novelreader.data.AppDatabase
 import com.arvqa.novelreader.data.Bookmark
 import com.arvqa.novelreader.data.ChapterProgress
+import com.arvqa.novelreader.data.HistoryEntry
 import com.arvqa.novelreader.data.normalizeUrl
 import com.arvqa.novelreader.extract.Chapter
 import com.arvqa.novelreader.extract.ChapterExtractor
@@ -201,6 +202,16 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                                 }
                                 pageClient.filtering = mode == BrowseMode.Clean
                                 pageClient.onPageFinished = {
+                                    val reading = readAfterLoad || chapter != null || settings.modeFor(pageUrl) == BrowseMode.Reader
+                                    if (settings.historyEnabled && pageUrl.startsWith("http")) {
+                                        val entry = HistoryEntry(
+                                            url = pageUrl,
+                                            title = title,
+                                            visitedAt = System.currentTimeMillis(),
+                                            mode = (if (reading) BrowseMode.Reader else mode).name,
+                                        )
+                                        scope.launch { database.history().record(entry) }
+                                    }
                                     if (readAfterLoad) {
                                         readAfterLoad = false
                                         openReader()
@@ -290,6 +301,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
         if (showLibrary) {
             LibraryScreen(
                 database = database,
+                settings = settings,
                 onContinue = { url ->
                     showLibrary = false
                     readAfterLoad = true

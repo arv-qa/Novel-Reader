@@ -1,19 +1,27 @@
 package com.arvqa.novelreader.data
 
+import androidx.room.AutoMigration
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
-@Database(entities = [ChapterProgress::class, Bookmark::class], version = 1)
+@Database(
+    entities = [ChapterProgress::class, Bookmark::class, HistoryEntry::class],
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun chapterProgress(): ChapterProgressDao
     abstract fun bookmarks(): BookmarkDao
+    abstract fun history(): HistoryDao
 }
 
 /**
@@ -73,4 +81,49 @@ interface BookmarkDao {
 
     @Query("DELETE FROM bookmark WHERE url_key = :key")
     suspend fun delete(key: String)
+}
+
+/** A page visit. [mode] is the [com.arvqa.novelreader.browser.BrowseMode] name it was read in. */
+@Entity(tableName = "history")
+data class HistoryEntry(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val url: String,
+    val title: String?,
+    @ColumnInfo(name = "visited_at") val visitedAt: Long,
+    val mode: String,
+)
+
+const val HISTORY_DAYS = 90
+const val HISTORY_MAX_ROWS = 5000
+
+@Dao
+abstract class HistoryDao {
+    @Query("SELECT * FROM history ORDER BY visited_at DESC")
+    abstract fun all(): Flow<List<HistoryEntry>>
+
+    /** Keeps one row per page, its latest visit, within [HISTORY_DAYS] and [HISTORY_MAX_ROWS]. */
+    @Transaction
+    open suspend fun record(entry: HistoryEntry) {
+        deleteUrl(entry.url)
+        insert(entry)
+        prune(entry.visitedAt - HISTORY_DAYS * 24 * 60 * 60 * 1000L, HISTORY_MAX_ROWS)
+    }
+
+    @Query("DELETE FROM history WHERE id = :id")
+    abstract suspend fun delete(id: Long)
+
+    @Query("DELETE FROM history")
+    abstract suspend fun clear()
+
+    @Insert
+    abstract suspend fun insert(entry: HistoryEntry)
+
+    @Query("DELETE FROM history WHERE url = :url")
+    abstract suspend fun deleteUrl(url: String)
+
+    @Query(
+        """DELETE FROM history WHERE visited_at < :before OR id NOT IN
+           (SELECT id FROM history ORDER BY visited_at DESC LIMIT :keep)""",
+    )
+    abstract suspend fun prune(before: Long, keep: Int)
 }
