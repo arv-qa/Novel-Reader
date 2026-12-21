@@ -53,6 +53,7 @@ import com.arvqa.novelreader.extract.Chapter
 import com.arvqa.novelreader.extract.ChapterExtractor
 import com.arvqa.novelreader.extract.ExtractionResult
 import com.arvqa.novelreader.feedback.feedbackUrl
+import com.arvqa.novelreader.about.AboutScreen
 import com.arvqa.novelreader.library.LibraryScreen
 import com.arvqa.novelreader.reader.ReaderScreen
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +74,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
     var canGoForward by remember { mutableStateOf(false) }
     var pageUrl by rememberSaveable { mutableStateOf("") }
     var showLibrary by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var client by remember { mutableStateOf<CleanWebViewClient?>(null) }
     var mode by rememberSaveable { mutableStateOf(BrowseMode.Clean) }
@@ -150,6 +152,13 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
                                 val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
                                 val url = feedbackUrl(version, Build.VERSION.RELEASE, "${Build.MANUFACTURER} ${Build.MODEL}", pageUrl)
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("About and updates") },
+                            onClick = {
+                                showMenu = false
+                                showAbout = true
                             },
                         )
                     }
@@ -251,6 +260,9 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
                 onBack = { showLibrary = false },
             )
         }
+        if (showAbout) {
+            AboutScreen(onBack = { showAbout = false })
+        }
     }
     if (showModes) {
         BrowseModeSheet(
@@ -271,6 +283,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
     BackHandler(enabled = canGoBack) { webView?.goBack() }
     BackHandler(enabled = chapter != null) { chapter = null }
     BackHandler(enabled = showLibrary) { showLibrary = false }
+    BackHandler(enabled = showAbout) { showAbout = false }
 }
 
 /** Back, Forward, Bookmark and Library, as in the mockup's Clean Web screen. */
