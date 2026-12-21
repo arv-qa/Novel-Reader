@@ -19,6 +19,11 @@ android {
         targetSdk = 36
         versionCode = 7
         versionName = "2.1.1"
+
+        // Both reference phones are 64-bit ARM; leave out libraries built for other CPUs.
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     signingConfigs {
@@ -33,7 +38,12 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            // Without the release key (the manual check build), sign with the debug key,
+            // so the APK to try is the same shrunk build that ships.
+            signingConfig = signingConfigs.getByName(if (System.getenv("RELEASE_KEYSTORE") != null) "release" else "debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
 

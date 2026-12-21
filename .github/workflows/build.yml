@@ -24,7 +24,7 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v6
       # :adblock builds adblock-rust with cargo-ndk, using the runner's Rust and NDK.
-      - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - run: rustup target add aarch64-linux-android
       - run: cargo install cargo-ndk --version 4.1.2 --locked
       - name: Read the version
         run: echo "VERSION=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' app/build.gradle.kts)" >> "$GITHUB_ENV"
@@ -36,8 +36,8 @@ jobs:
             exit 1
           fi
 
-      # Debug build: a fixed debug key, so each APK installs over the last one and
-      # keeps the app's data. AGP signs debug builds with ~/.android/debug.keystore.
+      # Check build: the shrunk release build signed with a fixed debug key, so each APK
+      # installs over the last one and keeps the app's data. AGP's debug key is ~/.android/debug.keystore.
       - name: Install the debug keystore
         if: env.RELEASE != 'true'
         env:
@@ -49,11 +49,11 @@ jobs:
           fi
           mkdir -p ~/.android
           echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
-      - name: Build the debug APK
+      - name: Build the debug-signed APK
         if: env.RELEASE != 'true'
         run: |
-          ./gradlew assembleDebug lint testDebugUnitTest
-          mv app/build/outputs/apk/debug/app-debug.apk "NovelReader-v$VERSION-debug.apk"
+          ./gradlew assembleRelease lint testDebugUnitTest
+          mv app/build/outputs/apk/release/app-release.apk "NovelReader-v$VERSION-debug.apk"
       - uses: actions/upload-artifact@v7
         if: env.RELEASE != 'true'
         with:

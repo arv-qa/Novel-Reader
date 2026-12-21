@@ -44,7 +44,7 @@ abstract class CargoNdkBuild @Inject constructor(private val exec: ExecOperation
             workingDir = crateDir.get().asFile
             environment("CARGO_TARGET_DIR", cargoTargetDir.get().asFile.path)
             commandLine(
-                "cargo", "ndk", "-t", "arm64-v8a", "-t", "x86_64", "--platform", "29",
+                "cargo", "ndk", "-t", "arm64-v8a", "--platform", "29",
                 "-o", outputDir.get().asFile.path, "build", "--release", "--locked",
             )
         }
