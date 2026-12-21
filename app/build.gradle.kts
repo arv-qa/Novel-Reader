@@ -61,5 +61,6 @@ dependencies {
     implementation(libs.jsoup)
     implementation(libs.androidx.room.runtime)
     ksp(libs.androidx.room.compiler)
+    implementation(libs.androidx.work.runtime)
     testImplementation(libs.junit)
 }
