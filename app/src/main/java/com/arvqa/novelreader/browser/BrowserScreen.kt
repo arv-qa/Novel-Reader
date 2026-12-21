@@ -104,6 +104,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     var showLibrary by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showTabs by remember { mutableStateOf(false) }
+    var finding by remember { mutableStateOf(false) }
     var linkMenu by remember { mutableStateOf<LinkMenu?>(null) }
     val incognitoSupported = remember { Incognito.supported }
     var onHome by rememberSaveable { mutableStateOf(true) }
@@ -121,6 +122,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     fun load(url: String) {
         val tab = tabs.selected
         onHome = false
+        finding = false
         tab.mode = settings.modeFor(url)
         tab.client?.filtering = tab.mode == BrowseMode.Clean
         tab.client?.userNavigated()
@@ -137,6 +139,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
         val url = tabs.selected.url
         onHome = url.isEmpty()
         address = url
+        finding = false
         chapter = null
         loadingChapter = false
     }
@@ -301,6 +304,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                 if (!onHome) {
                     IconButton(onClick = {
                         onHome = true
+                        finding = false
                         address = ""
                     }) {
                         Icon(painterResource(R.drawable.ic_home), contentDescription = "Home")
@@ -337,14 +341,17 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     TabsButton(tabs.all.size, onClick = { showTabs = true })
                 }
             }
-            if (!onHome) {
+            val findView = selectedTab.webView
+            if (!onHome && finding && findView != null) {
+                FindBar(findView, onClose = { finding = false })
+            } else if (!onHome) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BrowseModeButtons(selectedTab.mode, onSelect = ::selectMode, modifier = Modifier.weight(1f))
-                    MoreMenu(pageUrl, database, settings, onAbout = { showAbout = true })
+                    MoreMenu(pageUrl, database, settings, onAbout = { showAbout = true }, onFind = { finding = true })
                 }
             }
             // Clip, because a WebView with no page yet fills its whole canvas, which in Compose
@@ -513,11 +520,19 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     BackHandler(enabled = showLibrary) { showLibrary = false }
     BackHandler(enabled = showAbout) { showAbout = false }
     BackHandler(enabled = showTabs) { showTabs = false }
+    BackHandler(enabled = finding && !onHome) { finding = false }
 }
 
-/** Back up, Restore, Search engine, Send feedback and About, behind the three-dot button. */
+/** Find in page (on a page only), Back up, Restore, Search engine, Send feedback and About, behind the three-dot button. */
 @Composable
-private fun MoreMenu(pageUrl: String, database: AppDatabase, settings: Settings, onAbout: () -> Unit, modifier: Modifier = Modifier) {
+private fun MoreMenu(
+    pageUrl: String,
+    database: AppDatabase,
+    settings: Settings,
+    onAbout: () -> Unit,
+    modifier: Modifier = Modifier,
+    onFind: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showMenu by remember { mutableStateOf(false) }
@@ -561,6 +576,15 @@ private fun MoreMenu(pageUrl: String, database: AppDatabase, settings: Settings,
             Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
         }
         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+            if (onFind != null) {
+                DropdownMenuItem(
+                    text = { Text("Find in page") },
+                    onClick = {
+                        showMenu = false
+                        onFind()
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text("Back up") },
                 onClick = {
