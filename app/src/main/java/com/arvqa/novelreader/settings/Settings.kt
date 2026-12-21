@@ -101,6 +101,16 @@ class Settings(context: Context) {
             prefs.edit().putBoolean(KEEP_SCREEN_ON, value).apply()
         }
 
+    private var downloadOnWifiOnlyState by mutableStateOf(prefs.getBoolean(DOWNLOAD_ON_WIFI_ONLY, true))
+
+    /** Chapter downloads pause on mobile data and other connections that are charged by use. */
+    var downloadOnWifiOnly: Boolean
+        get() = downloadOnWifiOnlyState
+        set(value) {
+            downloadOnWifiOnlyState = value
+            prefs.edit().putBoolean(DOWNLOAD_ON_WIFI_ONLY, value).apply()
+        }
+
     private var historyEnabledState by mutableStateOf(prefs.getBoolean(HISTORY_ENABLED, true))
 
     /** Whether visited pages are recorded in the Library's History. */
@@ -156,6 +166,7 @@ class Settings(context: Context) {
         .put(PAGE_TURNING, pageTurning)
         .put(AUTO_CONTINUE, autoContinue)
         .put(KEEP_SCREEN_ON, keepScreenOn)
+        .put(DOWNLOAD_ON_WIFI_ONLY, downloadOnWifiOnly)
         .put(HISTORY_ENABLED, historyEnabled)
         .put(SEARCH_ENGINE, searchEngine.name)
         .put(SITE_MODES, formatSiteModes(siteModes))
@@ -170,6 +181,7 @@ class Settings(context: Context) {
         pageTurning = json.optBoolean(PAGE_TURNING, pageTurning)
         autoContinue = json.optBoolean(AUTO_CONTINUE, autoContinue)
         keepScreenOn = json.optBoolean(KEEP_SCREEN_ON, keepScreenOn)
+        downloadOnWifiOnly = json.optBoolean(DOWNLOAD_ON_WIFI_ONLY, downloadOnWifiOnly)
         historyEnabled = json.optBoolean(HISTORY_ENABLED, historyEnabled)
         searchEngine = enumOr(json.optString(SEARCH_ENGINE), searchEngine)
         siteModes = siteModes + parseSiteModes(json.optString(SITE_MODES))
@@ -186,6 +198,7 @@ class Settings(context: Context) {
         const val PAGE_TURNING = "page_turning"
         const val AUTO_CONTINUE = "auto_continue"
         const val KEEP_SCREEN_ON = "keep_screen_on"
+        const val DOWNLOAD_ON_WIFI_ONLY = "download_on_wifi_only"
         const val SITE_MODES = "site_modes"
         const val SITE_SELECTORS = "site_reader_selectors"
         const val HISTORY_ENABLED = "history_enabled"

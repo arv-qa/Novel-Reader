@@ -474,11 +474,16 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BrowseModeButtons(selectedTab.mode, onSelect = ::selectMode, modifier = Modifier.weight(1f))
+                    // Not in an incognito tab, which leaves nothing on the phone.
+                    if (!selectedTab.incognito && pageUrl.startsWith("http")) {
+                        IconButton(onClick = ::startDownload) {
+                            Icon(painterResource(R.drawable.ic_download), contentDescription = "Download chapters")
+                        }
+                    }
                     MoreMenu(
                         pageUrl, database, settings, onAbout = { showAbout = true }, onFind = { finding = true },
                         onReportReader = ::reportExtraction,
                         onPickText = if (selectedTab.incognito) null else ::startPicking,
-                        onDownload = if (selectedTab.incognito || !pageUrl.startsWith("http")) null else ::startDownload,
                     )
                 }
             }
@@ -633,6 +638,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
         download?.let { (indexUrl, title) ->
             DownloadScreen(
                 downloads = downloads,
+                settings = settings,
                 indexUrl = indexUrl,
                 title = title,
                 onRead = { url ->
@@ -695,7 +701,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
 }
 
 /**
- * Find in page, Download chapters, Show Reader the chapter text and Report a Reader problem (on a page only), Back up, Restore, Search engine,
+ * Find in page, Show Reader the chapter text and Report a Reader problem (on a page only), Back up, Restore, Search engine,
  * Send feedback and About, behind the three-dot button.
  */
 @Composable
@@ -708,7 +714,6 @@ private fun MoreMenu(
     onFind: (() -> Unit)? = null,
     onReportReader: (() -> Unit)? = null,
     onPickText: (() -> Unit)? = null,
-    onDownload: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -762,15 +767,6 @@ private fun MoreMenu(
                     onClick = {
                         showMenu = false
                         onFind()
-                    },
-                )
-            }
-            if (onDownload != null) {
-                DropdownMenuItem(
-                    text = { Text("Download chapters") },
-                    onClick = {
-                        showMenu = false
-                        onDownload()
                     },
                 )
             }

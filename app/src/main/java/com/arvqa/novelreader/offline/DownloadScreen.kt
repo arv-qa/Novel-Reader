@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,6 +44,7 @@ import com.arvqa.novelreader.data.DownloadIntent
 import com.arvqa.novelreader.data.NovelCounts
 import com.arvqa.novelreader.data.OfflineChapter
 import com.arvqa.novelreader.data.normalizeUrl
+import com.arvqa.novelreader.settings.Settings
 import kotlinx.coroutines.flow.flowOf
 
 /**
@@ -53,6 +55,7 @@ import kotlinx.coroutines.flow.flowOf
 @Composable
 fun DownloadScreen(
     downloads: Downloads,
+    settings: Settings,
     indexUrl: String,
     title: String?,
     onRead: (url: String) -> Unit,
@@ -89,7 +92,7 @@ fun DownloadScreen(
                                     Text("Try again")
                                 }
                             }
-                            else -> Novel(downloads, entry, chapters, onCheck = { downloads.check(indexUrl, title, again = true) }, onDeleted = onBack)
+                            else -> Novel(downloads, settings, entry, chapters, onCheck = { downloads.check(indexUrl, title, again = true) }, onDeleted = onBack)
                         }
                     }
                 }
@@ -114,7 +117,7 @@ private fun Checking() {
 
 /** The report, the choice of chapters and the download's controls for one novel. */
 @Composable
-private fun Novel(downloads: Downloads, entry: NovelCounts, chapters: List<OfflineChapter>, onCheck: () -> Unit, onDeleted: () -> Unit) {
+private fun Novel(downloads: Downloads, settings: Settings, entry: NovelCounts, chapters: List<OfflineChapter>, onCheck: () -> Unit, onDeleted: () -> Unit) {
     val novel = entry.novel
     val report = remember(novel.report) { novel.report?.let(Report::decode) }
     val running = novel.intent == DownloadIntent.Running
@@ -165,6 +168,10 @@ private fun Novel(downloads: Downloads, entry: NovelCounts, chapters: List<Offli
     }
 
     HorizontalDivider()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Download on Wi-Fi only", Modifier.weight(1f))
+        Switch(checked = settings.downloadOnWifiOnly, onCheckedChange = { settings.downloadOnWifiOnly = it })
+    }
     TextButton(onClick = { confirmDelete = true }) { Text("Delete this novel's downloads") }
     if (chapters.isNotEmpty()) Text("Chapters", style = MaterialTheme.typography.titleSmall)
 

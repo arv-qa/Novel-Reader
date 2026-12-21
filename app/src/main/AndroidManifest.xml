@@ -9,6 +9,8 @@
     <!-- Chapter downloads go on with the app closed or the screen off. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- To tell Wi-Fi from mobile data, for Wi-Fi only downloads. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:name=".NovelReaderApp"

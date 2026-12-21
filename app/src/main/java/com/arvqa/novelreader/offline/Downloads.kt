@@ -1,6 +1,7 @@
 package com.arvqa.novelreader.offline
 
 import android.content.Intent
+import android.net.ConnectivityManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -24,7 +25,13 @@ class Downloads(private val app: NovelReaderApp) {
     private val files = ChapterFiles(File(app.filesDir, "downloads"), dao)
     private val load = PacedLoader(PageLoader(app)::load)
     private val fetcher = ChapterFetcher(load, app.settings::readerSelectorFor)
-    private val downloader = Downloader(dao, files, fetcher, freeBytes = { app.filesDir.usableSpace }, sleep = ::sleepWhileRunning)
+    private val network = app.getSystemService(ConnectivityManager::class.java)
+    private val downloader = Downloader(
+        dao, files, fetcher,
+        freeBytes = { app.filesDir.usableSpace },
+        wifiNeeded = { app.settings.downloadOnWifiOnly && network.isActiveNetworkMetered },
+        sleep = ::sleepWhileRunning,
+    )
 
     /** Repairs and downloads run here one after another, so a repair never meets a download half done. */
     private val queue = Executors.newSingleThreadExecutor()

@@ -65,5 +65,6 @@ fun pauseText(reason: String?): String = when (reason?.let { name -> PauseReason
     PauseReason.Storage -> "The phone is almost out of storage. Free some space, then resume."
     PauseReason.Failures -> "Several chapters in a row failed. Check the site in the browser, then resume."
     PauseReason.TimeLimit -> "Android stops background downloads after six hours a day. Open the app and resume."
+    PauseReason.Wifi -> "The phone isn't on Wi-Fi. Connect to Wi-Fi, or turn off Wi-Fi only, then resume."
     null -> ""
 }

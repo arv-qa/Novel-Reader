@@ -64,7 +64,7 @@ import kotlinx.coroutines.launch
  * an entry calls [onMore], to open it in a new tab, with [read] for a novel. [offline] are
  * the chapters saved to read offline, by novel; they open like a novel's chapter, and
  * [onRemoveOffline] deletes saved chapters. The Offline tab lists the novels downloaded
- * with Download chapters first; [onDownload] opens one, by its chapter list's address.
+ * with the download button first; [onDownload] opens one, by its chapter list's address.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -199,7 +199,7 @@ fun LibraryScreen(
             } else if (tab == 3) {
                 if (offlineNovels.isEmpty() && downloads.isEmpty()) {
                     Empty(
-                        if (query.isBlank()) "Novels you download with Download chapters in the menu, and chapters you save in Reader Mode, show up here."
+                        if (query.isBlank()) "Novels you download with the download arrow under the address bar, and chapters you save in Reader Mode, show up here."
                         else "No saved chapters match.",
                     )
                 }
