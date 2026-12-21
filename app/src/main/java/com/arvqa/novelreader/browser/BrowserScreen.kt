@@ -89,7 +89,7 @@ import java.net.URLEncoder
  * Address bar over a filtered WebView, with Reader Mode drawn over the page. The page
  * area waits until [filterEngine] has loaded. The home screen puts the address bar in the
  * middle with the recent sites below it, over the page, which stays loaded underneath.
- * A site opens in the mode last chosen for it in the Browse Mode sheet.
+ * A site opens in the mode last chosen for it with the mode buttons.
  * Each tab has its own WebView; the page area shows the selected tab's.
  */
 @SuppressLint("SetJavaScriptEnabled")
@@ -107,7 +107,6 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     var linkMenu by remember { mutableStateOf<LinkMenu?>(null) }
     val incognitoSupported = remember { Incognito.supported }
     var onHome by rememberSaveable { mutableStateOf(true) }
-    var showModes by remember { mutableStateOf(false) }
     // Reader Mode is open while chapter is set; mode stays the web mode underneath it.
     var chapter by remember { mutableStateOf<Chapter?>(null) }
     var startParagraph by remember { mutableIntStateOf(0) }
@@ -207,6 +206,20 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                 loadingChapter = false
                 chapter = extracted
             }
+        }
+    }
+
+    /** Switches the selected tab to [selected], or opens Reader Mode over it. */
+    fun selectMode(selected: BrowseMode) {
+        val tab = tabs.selected
+        // An incognito tab leaves no trace, so its choice is not kept for the site.
+        if (!tab.incognito) settings.rememberMode(tab.url, selected)
+        if (selected == BrowseMode.Reader) {
+            openReader()
+        } else if (selected != tab.mode) {
+            tab.mode = selected
+            tab.client?.filtering = selected == BrowseMode.Clean
+            tab.webView?.reload()
         }
     }
 
@@ -330,7 +343,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BrowseModeChip(selectedTab.mode, onClick = { showModes = true })
+                    BrowseModeButtons(selectedTab.mode, onSelect = ::selectMode, modifier = Modifier.weight(1f))
                     MoreMenu(pageUrl, database, settings, onAbout = { showAbout = true })
                 }
             }
@@ -474,25 +487,6 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                 onBack = { showTabs = false },
             )
         }
-    }
-    if (showModes) {
-        BrowseModeSheet(
-            current = selectedTab.mode,
-            onSelect = { selected ->
-                showModes = false
-                val tab = tabs.selected
-                // An incognito tab leaves no trace, so its choice is not kept for the site.
-                if (!tab.incognito) settings.rememberMode(tab.url, selected)
-                if (selected == BrowseMode.Reader) {
-                    openReader()
-                } else if (selected != tab.mode) {
-                    tab.mode = selected
-                    tab.client?.filtering = selected == BrowseMode.Clean
-                    tab.webView?.reload()
-                }
-            },
-            onDismiss = { showModes = false },
-        )
     }
     linkMenu?.let { menu ->
         LinkSheet(
