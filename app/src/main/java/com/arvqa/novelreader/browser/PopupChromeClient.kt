@@ -1,5 +1,6 @@
 package com.arvqa.novelreader.browser
 
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Message
 import android.webkit.JsResult
@@ -13,6 +14,9 @@ import android.webkit.WebView
  */
 class PopupChromeClient(private val filtering: () -> Boolean) : WebChromeClient() {
 
+    /** Called on the main thread with the page's favicon. */
+    var onIcon: (url: String, icon: Bitmap) -> Unit = { _, _ -> }
+
     private var dialogPageUrl: String? = null
     private var dialogCount = 0
 
@@ -25,6 +29,10 @@ class PopupChromeClient(private val filtering: () -> Boolean) : WebChromeClient(
             (isUserGesture && current != null && target?.host != null && sameSite(current, target.host!!))
         if (allowed && link != null) view.loadUrl(link)
         return false
+    }
+
+    override fun onReceivedIcon(view: WebView, icon: Bitmap) {
+        view.url?.let { onIcon(it, icon) }
     }
 
     override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult): Boolean =
