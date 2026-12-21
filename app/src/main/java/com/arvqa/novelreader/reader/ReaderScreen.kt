@@ -97,7 +97,8 @@ import kotlinx.coroutines.launch
  * paragraph can be highlighted: [highlights] are this chapter's, and [onHighlight] and
  * [onRemoveHighlights] save and delete them. When Reader Mode closes, [onClose] gets the
  * text of the paragraph at the top, so the web page can scroll to it. [onReport] reports
- * text that came out wrong, [onPickText] lets the reader show where the chapter text is
+ * text that came out wrong, [onSaveOffline] saves the chapter to read offline or, when
+ * it is [saved], removes it, [onPickText] lets the reader show where the chapter text is
  * on the page, and [onForgetPick] forgets that place for the site; each is null when it
  * can't be used.
  */
@@ -112,6 +113,8 @@ fun ReaderScreen(
     onBack: () -> Unit,
     onClose: (chapterUrl: String, paragraphText: String) -> Unit,
     onReport: () -> Unit,
+    saved: Boolean,
+    onSaveOffline: ((saved: Boolean) -> Unit)?,
     onPickText: (() -> Unit)?,
     onForgetPick: (() -> Unit)?,
     onOpen: (url: String) -> Unit,
@@ -312,6 +315,14 @@ fun ReaderScreen(
                         Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back to the web page")
                     }
                     Spacer(Modifier.weight(1f))
+                    onSaveOffline?.let { save ->
+                        IconButton(onClick = { save(saved) }) {
+                            Icon(
+                                painterResource(if (saved) R.drawable.ic_offline_pin else R.drawable.ic_download),
+                                contentDescription = if (saved) "Remove the offline copy" else "Save to read offline",
+                            )
+                        }
+                    }
                     IconButton(onClick = { finding = true }) {
                         Icon(painterResource(R.drawable.ic_search), contentDescription = "Find in chapter")
                     }

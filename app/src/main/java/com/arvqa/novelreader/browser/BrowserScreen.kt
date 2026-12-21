@@ -78,6 +78,7 @@ import com.arvqa.novelreader.home.HomeBanner
 import com.arvqa.novelreader.home.RecentSiteIcons
 import com.arvqa.novelreader.home.RecentSites
 import com.arvqa.novelreader.library.LibraryScreen
+import com.arvqa.novelreader.offline.OfflineChapters
 import com.arvqa.novelreader.reader.ReaderScreen
 import com.arvqa.novelreader.reader.TEXT_AT_TOP_SCRIPT
 import com.arvqa.novelreader.reader.blockAt
@@ -92,6 +93,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONTokener
+import java.io.File
 import java.net.URLEncoder
 
 /**
@@ -126,6 +128,9 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val recentSites = remember { RecentSites(context) }
+    val offline = remember { OfflineChapters(File(context.filesDir, "offline")) }
+    LaunchedEffect(offline) { withContext(Dispatchers.IO) { offline.load() } }
+    val savedChapters by offline.saved.collectAsState()
     val pageKey = normalizeUrl(pageUrl)
     val bookmarked by remember(pageKey) { database.bookmarks().isSaved(pageKey) }.collectAsState(false)
 
@@ -339,6 +344,17 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
             pageClient.onPageError = {
                 if (it != null) SessionLog.log("Page error: ${it.title} (${it.detail})")
                 tab.pageError = it
+                // A chapter saved for offline reading opens in Reader Mode when its page can't load.
+                if (it != null && tab === tabs.selected && !tab.incognito && offline.isSaved(it.url)) {
+                    tab.readAfterLoad = false
+                    scope.launch {
+                        val saved = withContext(Dispatchers.IO) { offline.get(it.url) } ?: return@launch
+                        SessionLog.log("Reader: saved copy")
+                        startParagraph = progress.get(normalizeUrl(saved.url))?.paragraphIndex ?: 0
+                        loadingChapter = false
+                        chapter = saved
+                    }
+                }
             }
             webViewClient = pageClient
             webChromeClient = PopupChromeClient { pageClient.filtering }.apply {
@@ -540,6 +556,13 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                 onBack = { chapter = null },
                 onReport = ::reportExtraction,
                 onPickText = if (selectedTab.incognito) null else ::startPicking,
+                saved = savedChapters.any { normalizeUrl(it.url) == normalizeUrl(current.url) },
+                onSaveOffline = { saved: Boolean ->
+                    scope.launch(Dispatchers.IO) {
+                        if (saved) offline.remove(listOf(current.url)) else offline.save(current)
+                    }
+                    Unit
+                }.takeIf { !selectedTab.incognito },
                 onForgetPick = {
                     settings.setReaderSelector(current.url, null)
                     openReader()
@@ -574,6 +597,8 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     load(url)
                 },
                 onMore = { url, read -> linkMenu = LinkMenu(url, fromPage = false, read = read) },
+                offline = savedChapters,
+                onRemoveOffline = { urls -> scope.launch(Dispatchers.IO) { offline.remove(urls) } },
                 onBack = { showLibrary = false },
             )
         }
