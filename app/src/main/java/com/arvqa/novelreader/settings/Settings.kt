@@ -91,6 +91,16 @@ class Settings(context: Context) {
             prefs.edit().putBoolean(AUTO_CONTINUE, value).apply()
         }
 
+    private var keepScreenOnState by mutableStateOf(prefs.getBoolean(KEEP_SCREEN_ON, false))
+
+    /** The screen stays on while Reader Mode is showing. */
+    var keepScreenOn: Boolean
+        get() = keepScreenOnState
+        set(value) {
+            keepScreenOnState = value
+            prefs.edit().putBoolean(KEEP_SCREEN_ON, value).apply()
+        }
+
     private var historyEnabledState by mutableStateOf(prefs.getBoolean(HISTORY_ENABLED, true))
 
     /** Whether visited pages are recorded in the Library's History. */
@@ -133,6 +143,7 @@ class Settings(context: Context) {
         .put(THEME, theme.name)
         .put(PAGE_TURNING, pageTurning)
         .put(AUTO_CONTINUE, autoContinue)
+        .put(KEEP_SCREEN_ON, keepScreenOn)
         .put(HISTORY_ENABLED, historyEnabled)
         .put(SEARCH_ENGINE, searchEngine.name)
         .put(SITE_MODES, formatSiteModes(siteModes))
@@ -145,6 +156,7 @@ class Settings(context: Context) {
         theme = enumOr(json.optString(THEME), theme)
         pageTurning = json.optBoolean(PAGE_TURNING, pageTurning)
         autoContinue = json.optBoolean(AUTO_CONTINUE, autoContinue)
+        keepScreenOn = json.optBoolean(KEEP_SCREEN_ON, keepScreenOn)
         historyEnabled = json.optBoolean(HISTORY_ENABLED, historyEnabled)
         searchEngine = enumOr(json.optString(SEARCH_ENGINE), searchEngine)
         siteModes = siteModes + parseSiteModes(json.optString(SITE_MODES))
@@ -158,6 +170,7 @@ class Settings(context: Context) {
         const val THEME = "theme"
         const val PAGE_TURNING = "page_turning"
         const val AUTO_CONTINUE = "auto_continue"
+        const val KEEP_SCREEN_ON = "keep_screen_on"
         const val SITE_MODES = "site_modes"
         const val HISTORY_ENABLED = "history_enabled"
         const val SEARCH_ENGINE = "search_engine"
