@@ -70,11 +70,14 @@ import com.arvqa.novelreader.home.RecentSiteIcons
 import com.arvqa.novelreader.home.RecentSites
 import com.arvqa.novelreader.library.LibraryScreen
 import com.arvqa.novelreader.reader.ReaderScreen
+import com.arvqa.novelreader.settings.SearchEngine
+import com.arvqa.novelreader.settings.SearchEngineDialog
 import com.arvqa.novelreader.settings.Settings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONTokener
+import java.net.URLEncoder
 
 /**
  * Address bar over a filtered WebView, with Reader Mode drawn over the page. The page
@@ -154,7 +157,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
         val topGap by animateDpAsState(if (onHome) maxHeight * 0.3f else 0.dp)
         Column {
             Spacer(Modifier.height(topGap))
-            Row(Modifier.padding(start = if (onHome) 0.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(horizontal = if (onHome) 0.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!onHome) {
                     IconButton(onClick = {
                         onHome = true
@@ -166,14 +169,19 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                 TextField(
                     value = address,
                     onValueChange = { address = it },
-                    placeholder = { Text("Enter a novel's web address") },
+                    placeholder = { Text("Search or type a web address") },
                     singleLine = true,
                     shape = RoundedCornerShape(50),
                     colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { load(toUrl(address)) }),
-                    modifier = Modifier.fillMaxWidth().padding(start = if (onHome) 12.dp else 0.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                    keyboardActions = KeyboardActions(onGo = { load(toUrl(address, settings.searchEngine)) }),
+                    modifier = Modifier.weight(1f).padding(horizontal = if (onHome) 12.dp else 0.dp, vertical = 8.dp),
                 )
+                if (!onHome) {
+                    IconButton(onClick = { webView?.reload() }) {
+                        Icon(painterResource(R.drawable.ic_refresh), contentDescription = "Refresh")
+                    }
+                }
             }
             if (!onHome) {
                 Row(
@@ -346,12 +354,13 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     BackHandler(enabled = showAbout) { showAbout = false }
 }
 
-/** Back up, Restore, Send feedback and About, behind the three-dot button. */
+/** Back up, Restore, Search engine, Send feedback and About, behind the three-dot button. */
 @Composable
 private fun MoreMenu(pageUrl: String, database: AppDatabase, settings: Settings, onAbout: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showMenu by remember { mutableStateOf(false) }
+    var showSearchEngines by remember { mutableStateOf(false) }
 
     fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
 
@@ -406,6 +415,13 @@ private fun MoreMenu(pageUrl: String, database: AppDatabase, settings: Settings,
                 },
             )
             DropdownMenuItem(
+                text = { Text("Search engine: ${settings.searchEngine.label}") },
+                onClick = {
+                    showMenu = false
+                    showSearchEngines = true
+                },
+            )
+            DropdownMenuItem(
                 text = { Text("Send feedback") },
                 onClick = {
                     showMenu = false
@@ -422,6 +438,9 @@ private fun MoreMenu(pageUrl: String, database: AppDatabase, settings: Settings,
                 },
             )
         }
+    }
+    if (showSearchEngines) {
+        SearchEngineDialog(settings, onDismiss = { showSearchEngines = false })
     }
 }
 
@@ -456,8 +475,14 @@ private fun BottomBar(
     }
 }
 
-/** Adds https:// when the user types a bare host. */
-internal fun toUrl(address: String): String {
+/**
+ * Adds https:// when the user types a bare host. Anything that doesn't look like an
+ * address, such as words with spaces or no dot, is searched with [engine] instead.
+ */
+internal fun toUrl(address: String, engine: SearchEngine): String {
     val trimmed = address.trim()
-    return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed else "https://$trimmed"
+    if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) return trimmed
+    val host = trimmed.substringBefore('/')
+    val looksLikeAddress = trimmed.none { it.isWhitespace() } && host.contains('.') && !host.startsWith('.') && !host.endsWith('.')
+    return if (looksLikeAddress) "https://$trimmed" else engine.searchUrl + URLEncoder.encode(trimmed, "UTF-8")
 }
