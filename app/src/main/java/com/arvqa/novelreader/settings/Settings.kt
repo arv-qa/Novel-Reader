@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import com.arvqa.novelreader.browser.BrowseMode
 import com.arvqa.novelreader.home.siteKey
+import org.json.JSONObject
 
 enum class ReaderFont(val label: String, val family: FontFamily) {
     Serif("Serif", FontFamily.Serif),
@@ -101,6 +102,30 @@ class Settings(context: Context) {
     fun rememberMode(url: String, mode: BrowseMode) {
         val key = siteKey(url) ?: return
         siteModes = if (mode == BrowseMode.Clean) siteModes - key else siteModes + (key to mode)
+        prefs.edit().putString(SITE_MODES, formatSiteModes(siteModes)).apply()
+    }
+
+    /** The settings, for a backup. */
+    fun toJson(): JSONObject = JSONObject()
+        .put(FONT, font.name)
+        .put(FONT_SIZE, fontSizeSp)
+        .put(LINE_SPACING, lineSpacing.toDouble())
+        .put(THEME, theme.name)
+        .put(PAGE_TURNING, pageTurning)
+        .put(AUTO_CONTINUE, autoContinue)
+        .put(HISTORY_ENABLED, historyEnabled)
+        .put(SITE_MODES, formatSiteModes(siteModes))
+
+    /** Takes the settings from a backup, keeping the current value of any it lacks; site modes are added. */
+    fun restore(json: JSONObject) {
+        font = enumOr(json.optString(FONT), font)
+        fontSizeSp = json.optInt(FONT_SIZE, fontSizeSp)
+        lineSpacing = json.optDouble(LINE_SPACING, lineSpacing.toDouble()).toFloat()
+        theme = enumOr(json.optString(THEME), theme)
+        pageTurning = json.optBoolean(PAGE_TURNING, pageTurning)
+        autoContinue = json.optBoolean(AUTO_CONTINUE, autoContinue)
+        historyEnabled = json.optBoolean(HISTORY_ENABLED, historyEnabled)
+        siteModes = siteModes + parseSiteModes(json.optString(SITE_MODES))
         prefs.edit().putString(SITE_MODES, formatSiteModes(siteModes)).apply()
     }
 
