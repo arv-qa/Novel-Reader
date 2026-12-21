@@ -139,4 +139,22 @@ class ChapterExtractorTest {
         } + "</div>"))
         assertEquals((1..10).map { "Line $it." }, texts.map { it.substringBefore(" The") })
     }
+
+    @Test
+    fun textHeldTwiceIsShownOnce() {
+        val text = (1..6).joinToString("") { "<p>Line $it. ${line.repeat(2)}</p>" }
+        val texts = paragraphsOf(genericPage("<article>$text<p>***</p><p>***</p><div class=\"mobile\">$text</div></article>"))
+        assertEquals((1..6).map { "Line $it." } + listOf("***", "***"), texts.map { it.substringBefore(" The") })
+    }
+
+    @Test
+    fun chapterTitleAtTheTopOfTheTextIsDropped() {
+        val chapter = (ChapterExtractor.extract(
+            genericPage("<article><h1>Chapter 9</h1>" + (1..6).joinToString("") { "<p>Line $it. ${line.repeat(2)}</p>" } + "</article>"),
+            "https://novels.example/c9",
+        ) as ExtractionResult.Success).chapter
+        assertEquals("Chapter 9", chapter.chapterTitle)
+        assertTrue(chapter.blocks.none { it is ReaderBlock.Heading })
+        assertEquals(6, chapter.blocks.size)
+    }
 }
