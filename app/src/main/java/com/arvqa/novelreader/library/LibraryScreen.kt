@@ -2,6 +2,7 @@ package com.arvqa.novelreader.library
 
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.arvqa.novelreader.R
 import com.arvqa.novelreader.data.AppDatabase
 import com.arvqa.novelreader.data.ChapterProgress
+import com.arvqa.novelreader.data.DownloadIntent
 import com.arvqa.novelreader.data.HISTORY_DAYS
 import com.arvqa.novelreader.data.NovelStatus
 import com.arvqa.novelreader.offline.SavedChapter
@@ -61,7 +63,8 @@ import kotlinx.coroutines.launch
  * [onContinue] reopens a chapter in Reader Mode; [onOpen] opens a page. Pressing and holding
  * an entry calls [onMore], to open it in a new tab, with [read] for a novel. [offline] are
  * the chapters saved to read offline, by novel; they open like a novel's chapter, and
- * [onRemoveOffline] deletes saved chapters.
+ * [onRemoveOffline] deletes saved chapters. The Offline tab lists the novels downloaded
+ * with Download chapters first; [onDownload] opens one, by its chapter list's address.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -74,11 +77,13 @@ fun LibraryScreen(
     onBack: () -> Unit,
     offline: List<SavedChapter>,
     onRemoveOffline: (urls: List<String>) -> Unit,
+    onDownload: (indexUrl: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val allNovels by remember { database.chapterProgress().novels() }.collectAsState(emptyList())
     val allBookmarks by remember { database.bookmarks().all() }.collectAsState(emptyList())
     val allHistory by remember { database.history().all() }.collectAsState(emptyList())
+    val allDownloads by remember { database.offline().novels() }.collectAsState(emptyList())
     val statuses by remember { database.novelStatuses().all() }.collectAsState(emptyList())
     val statusOf = statuses.associate { (it.siteDomain to it.novelTitle) to ReadingStatus.from(it.status) }
     var statusFilter by rememberSaveable { mutableStateOf<ReadingStatus?>(null) }
@@ -90,6 +95,7 @@ fun LibraryScreen(
     }
     val bookmarks = allBookmarks.filter { matches(query, it.title, it.url) }
     val history = allHistory.filter { matches(query, it.title, it.url) }
+    val downloads = allDownloads.filter { matches(query, it.novel.title, it.novel.indexUrl) }
     val offlineNovels = offline.filter { matches(query, it.novelTitle, it.chapterTitle, it.url) }
         .groupBy { it.novelTitle ?: Uri.parse(it.url).host.orEmpty() }
     val scope = rememberCoroutineScope()
@@ -191,10 +197,27 @@ fun LibraryScreen(
                     }
                 }
             } else if (tab == 3) {
-                if (offlineNovels.isEmpty()) {
-                    Empty(if (query.isBlank()) "Chapters you save in Reader Mode with the download button show up here." else "No saved chapters match.")
+                if (offlineNovels.isEmpty() && downloads.isEmpty()) {
+                    Empty(
+                        if (query.isBlank()) "Novels you download with Download chapters in the menu, and chapters you save in Reader Mode, show up here."
+                        else "No saved chapters match.",
+                    )
                 }
                 LazyColumn {
+                    items(downloads, key = { "download:${it.novel.id}" }) { download ->
+                        Column(Modifier.fillMaxWidth().clickable { onDownload(download.novel.indexUrl) }.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            Text(download.novel.title ?: download.novel.siteDomain, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "${download.verified} of ${download.total} chapters saved" + when (download.novel.intent) {
+                                    DownloadIntent.Running -> " · Downloading"
+                                    DownloadIntent.Paused -> " · Paused"
+                                    else -> ""
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        HorizontalDivider()
+                    }
                     offlineNovels.forEach { (novel, chapters) ->
                         item(key = "novel:$novel") {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, top = 8.dp)) {

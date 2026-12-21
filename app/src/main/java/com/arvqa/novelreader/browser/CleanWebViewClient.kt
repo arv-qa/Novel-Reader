@@ -16,7 +16,7 @@ import java.io.ByteArrayInputStream
  * Blocks subresource requests that the filter lists match, so they never reach the network,
  * and stops pages from leaving the site on their own. Turn [filtering] off for Normal Web.
  */
-class CleanWebViewClient(
+open class CleanWebViewClient(
     private val filter: FilterEngine,
     private val onNavigated: (url: String, canGoBack: Boolean) -> Unit,
 ) : WebViewClient() {

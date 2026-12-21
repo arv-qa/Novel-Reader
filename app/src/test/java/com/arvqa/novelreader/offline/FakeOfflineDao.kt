@@ -41,4 +41,22 @@ class FakeOfflineDao : OfflineDao {
     override fun setIntent(id: Long, intent: DownloadIntent, pauseReason: String?, now: Long) {
         novels[id] = novels.getValue(id).copy(intent = intent, pauseReason = pauseReason, updatedAt = now)
     }
+
+    // The screens and the app's own glue use these; the tests of the queue don't.
+    override fun novels() = TODO()
+    override fun listed(novelId: Long) = TODO()
+    override fun novelAt(indexUrl: String) = TODO()
+    override fun insertNovel(novel: OfflineNovel) = TODO()
+    override fun setReport(id: Long, report: String, now: Long) = TODO()
+    override fun deleteNovel(id: Long) = TODO()
+    override fun runningNovel() = TODO()
+    override fun pauseRunning(pauseReason: String?, now: Long) = TODO()
+    override fun chaptersOf(novelId: Long) = TODO()
+    override fun insertChapters(chapters: List<OfflineChapter>) = TODO()
+    override fun updateChapters(chapters: List<OfflineChapter>) = TODO()
+    override fun choose(novelId: Long, from: Int, to: Int) = TODO()
+    override fun unchoose(novelId: Long) = TODO()
+    override fun retryFailed(novelId: Long) = TODO()
+    override fun previous(novelId: Long, listOrder: Int) = TODO()
+    override fun next(novelId: Long, listOrder: Int) = TODO()
 }

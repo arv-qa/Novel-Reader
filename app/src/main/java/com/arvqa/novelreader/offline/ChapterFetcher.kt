@@ -54,7 +54,8 @@ internal fun problemOf(page: Page, requested: String): ChapterError? = when {
 
 internal fun hostOf(url: String): String? = runCatching { URI(url).host?.lowercase()?.removePrefix("www.") }.getOrNull()
 
-private fun isChallenge(html: String): Boolean {
+/** Whether [html] is a check that the visitor is human, such as Cloudflare's, in place of the page. */
+internal fun isChallenge(html: String): Boolean {
     val doc = Jsoup.parse(html)
     return CHALLENGE_TITLE.containsMatchIn(doc.title()) || doc.selectFirst(CHALLENGE) != null
 }

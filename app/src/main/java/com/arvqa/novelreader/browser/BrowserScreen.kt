@@ -78,6 +78,8 @@ import com.arvqa.novelreader.home.HomeBanner
 import com.arvqa.novelreader.home.RecentSiteIcons
 import com.arvqa.novelreader.home.RecentSites
 import com.arvqa.novelreader.library.LibraryScreen
+import com.arvqa.novelreader.offline.DownloadScreen
+import com.arvqa.novelreader.offline.Downloads
 import com.arvqa.novelreader.offline.OfflineChapters
 import com.arvqa.novelreader.reader.ReaderScreen
 import com.arvqa.novelreader.reader.TEXT_AT_TOP_SCRIPT
@@ -102,10 +104,11 @@ import java.net.URLEncoder
  * middle with the recent sites below it, over the page, which stays loaded underneath.
  * A site opens in the mode last chosen for it with the mode buttons.
  * Each tab has its own WebView; the page area shows the selected tab's.
+ * [downloads] is the offline library of whole novels.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: Settings, modifier: Modifier = Modifier) {
+fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: Settings, downloads: Downloads, modifier: Modifier = Modifier) {
     val progress = database.chapterProgress()
     var address by rememberSaveable { mutableStateOf("") }
     val tabs = remember { Tabs(Tab()) }
@@ -115,6 +118,8 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     var showLibrary by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showTabs by remember { mutableStateOf(false) }
+    // The Download chapters screen is open for the chapter list at this address, with the novel's name.
+    var download by remember { mutableStateOf<Pair<String, String?>?>(null) }
     var finding by remember { mutableStateOf(false) }
     // Showing Reader Mode where the chapter text is: the next tap on the page picks it.
     var picking by remember { mutableStateOf(false) }
@@ -195,6 +200,22 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
         destroyWebView(view)
     }
 
+    /** Opens the chapter at [url] in Reader Mode: its downloaded copy when there is one, otherwise its web page. */
+    fun read(url: String) {
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) { downloads.open(url) }
+            if (saved == null) {
+                tabs.selected.readAfterLoad = true
+                load(url)
+                return@launch
+            }
+            SessionLog.log("Reader: downloaded copy")
+            startParagraph = progress.get(normalizeUrl(saved.url))?.paragraphIndex ?: 0
+            loadingChapter = false
+            chapter = saved
+        }
+    }
+
     /**
      * Extracts the chapter from the page as rendered, without fetching it again.
      * Right after a page load, [retries] gives pages that render the chapter text with
@@ -255,6 +276,13 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(report)))
             }
         }
+    }
+
+    /** Checks the page as a novel's chapter list, unless it is in the offline library already, and shows what the check finds. */
+    fun startDownload() {
+        val tab = tabs.selected
+        downloads.check(tab.url, tab.title, again = false)
+        download = tab.url to tab.title
     }
 
     /** Closes Reader Mode so the next tap on the page shows where the chapter text is. */
@@ -450,6 +478,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                         pageUrl, database, settings, onAbout = { showAbout = true }, onFind = { finding = true },
                         onReportReader = ::reportExtraction,
                         onPickText = if (selectedTab.incognito) null else ::startPicking,
+                        onDownload = if (selectedTab.incognito || !pageUrl.startsWith("http")) null else ::startDownload,
                     )
                 }
             }
@@ -574,9 +603,8 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     }
                 },
                 onOpen = { url ->
-                    tabs.selected.readAfterLoad = true
                     loadingChapter = true
-                    load(url)
+                    read(url)
                 },
                 highlights = highlights,
                 onHighlight = { scope.launch { database.highlights().insert(it) } },
@@ -589,8 +617,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                 settings = settings,
                 onContinue = { url ->
                     showLibrary = false
-                    tabs.selected.readAfterLoad = true
-                    load(url)
+                    read(url)
                 },
                 onOpen = { url ->
                     showLibrary = false
@@ -599,7 +626,21 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                 onMore = { url, read -> linkMenu = LinkMenu(url, fromPage = false, read = read) },
                 offline = savedChapters,
                 onRemoveOffline = { urls -> scope.launch(Dispatchers.IO) { offline.remove(urls) } },
+                onDownload = { download = it to null },
                 onBack = { showLibrary = false },
+            )
+        }
+        download?.let { (indexUrl, title) ->
+            DownloadScreen(
+                downloads = downloads,
+                indexUrl = indexUrl,
+                title = title,
+                onRead = { url ->
+                    download = null
+                    showLibrary = false
+                    read(url)
+                },
+                onBack = { download = null },
             )
         }
         if (showAbout) {
@@ -646,6 +687,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     BackHandler(enabled = onHome && pageUrl.isEmpty() && tabs.all.size > 1) { closeTab(tabs.selected) }
     BackHandler(enabled = chapter != null) { chapter = null }
     BackHandler(enabled = showLibrary) { showLibrary = false }
+    BackHandler(enabled = download != null) { download = null }
     BackHandler(enabled = showAbout) { showAbout = false }
     BackHandler(enabled = showTabs) { showTabs = false }
     BackHandler(enabled = finding && !onHome) { finding = false }
@@ -653,7 +695,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
 }
 
 /**
- * Find in page, Show Reader the chapter text and Report a Reader problem (on a page only), Back up, Restore, Search engine,
+ * Find in page, Download chapters, Show Reader the chapter text and Report a Reader problem (on a page only), Back up, Restore, Search engine,
  * Send feedback and About, behind the three-dot button.
  */
 @Composable
@@ -666,6 +708,7 @@ private fun MoreMenu(
     onFind: (() -> Unit)? = null,
     onReportReader: (() -> Unit)? = null,
     onPickText: (() -> Unit)? = null,
+    onDownload: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -719,6 +762,15 @@ private fun MoreMenu(
                     onClick = {
                         showMenu = false
                         onFind()
+                    },
+                )
+            }
+            if (onDownload != null) {
+                DropdownMenuItem(
+                    text = { Text("Download chapters") },
+                    onClick = {
+                        showMenu = false
+                        onDownload()
                     },
                 )
             }

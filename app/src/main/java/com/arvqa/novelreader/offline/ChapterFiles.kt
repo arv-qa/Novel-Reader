@@ -98,6 +98,9 @@ class ChapterFiles(private val dir: File, private val dao: OfflineDao) {
         quarantine.listFiles().orEmpty().filter { it.lastModified() < expired }.forEach { it.delete() }
     }
 
+    /** Deletes the saved text of the chapters at [urls], whose rows are gone. */
+    fun delete(urls: List<String>) = urls.forEach { file(it).delete() }
+
     /** Marks [row] Verified from [file] when the file is this chapter's whole saved text. */
     private fun adopt(row: OfflineChapter, file: File, now: Long): Boolean {
         if (!file.exists()) return false
