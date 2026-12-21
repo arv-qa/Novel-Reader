@@ -105,6 +105,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     var startParagraph by remember { mutableIntStateOf(0) }
     var loadingChapter by remember { mutableStateOf(false) }
     var readAfterLoad by remember { mutableStateOf(false) }
+    var pageError by remember { mutableStateOf<PageError?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val recentSites = remember { RecentSites(context) }
@@ -233,6 +234,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                                         openReader(quiet = true)
                                     }
                                 }
+                                pageClient.onPageError = { pageError = it }
                                 webViewClient = pageClient
                                 webChromeClient = PopupChromeClient { pageClient.filtering }.apply {
                                     onIcon = recentSites::saveIcon
@@ -244,6 +246,17 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                         },
                         onRelease = { it.destroy() },
                         modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                pageError?.let { error ->
+                    ErrorPage(
+                        error = error,
+                        canGoBack = canGoBack,
+                        onRetry = { load(error.url) },
+                        onBack = { webView?.goBack() },
+                        onOpen = ::load,
+                        onSearch = { load(settings.searchEngine.searchUrl + URLEncoder.encode(it, "UTF-8")) },
+                        onShowSitePage = { pageError = null },
                     )
                 }
                 if (onHome) {

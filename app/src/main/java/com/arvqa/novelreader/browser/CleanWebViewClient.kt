@@ -1,6 +1,9 @@
 package com.arvqa.novelreader.browser
 
 import android.net.Uri
+import android.net.http.SslError
+import android.webkit.SslErrorHandler
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -24,6 +27,17 @@ class CleanWebViewClient(
     /** Called on the main thread when the top-level page has loaded. */
     var onPageFinished: () -> Unit = {}
 
+    /** Called on the main thread with why the top-level page failed, and with null when a new page starts. */
+    var onPageError: (PageError?) -> Unit = {}
+
+    /** The URL of the page that last failed, so its own onPageStarted doesn't clear the error. */
+    private var errorUrl: String? = null
+
+    private fun reportError(error: PageError?) {
+        errorUrl = error?.url
+        onPageError(error)
+    }
+
     /** Top-level page URL. Written on the main thread and WebView's IO threads, read on the IO threads. */
     @Volatile
     private var pageUrl = ""
@@ -32,6 +46,8 @@ class CleanWebViewClient(
         val url = request.url.toString()
         if (request.isForMainFrame) {
             pageUrl = url
+            // Posted before the request goes out, so it runs before any error for this load.
+            view.post { reportError(null) }
             return null
         }
         if (!filtering) return null
@@ -66,6 +82,29 @@ class CleanWebViewClient(
 
     override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
         pageUrl = url
+        // Back and Forward can show a page without a new request.
+        if (errorUrl != null && url != errorUrl) reportError(null)
+    }
+
+    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+        if (!request.isForMainFrame) return
+        reportError(networkError(request.url.toString(), error.errorCode, error.description?.toString().orEmpty()))
+    }
+
+    /**
+     * A Cloudflare check answers 403 or 503 with a page that passes by itself, so it is
+     * left alone. The cf-mitigated header marks it.
+     */
+    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+        if (!request.isForMainFrame || errorResponse.statusCode < 400) return
+        if (errorResponse.responseHeaders.orEmpty().keys.any { it.equals("cf-mitigated", ignoreCase = true) }) return
+        reportError(httpError(request.url.toString(), errorResponse.statusCode, errorResponse.reasonPhrase.orEmpty()))
+    }
+
+    /** Never loads a page with a bad certificate, as WebView's default, but says why. */
+    override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+        handler.cancel()
+        if (error.url == pageUrl) reportError(sslError(error.url, error.primaryError))
     }
 
     override fun onPageFinished(view: WebView, url: String) {
