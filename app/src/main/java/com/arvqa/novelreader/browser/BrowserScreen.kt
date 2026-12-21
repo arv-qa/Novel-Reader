@@ -633,6 +633,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
         download?.let { (indexUrl, title) ->
             DownloadScreen(
                 downloads = downloads,
+                settings = settings,
                 indexUrl = indexUrl,
                 title = title,
                 onRead = { url ->

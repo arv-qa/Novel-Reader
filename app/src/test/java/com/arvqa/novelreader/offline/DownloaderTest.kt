@@ -243,6 +243,18 @@ class DownloaderTest {
     }
 
     @Test
+    fun leavingWifiPausesBeforeTheNextChapterAndResumesWhereItStopped() {
+        val id = novel(4)
+        Downloader(dao, files, site.fetcher, freeBytes = { free }, wifiNeeded = { chapterUrl(2) in site.loads }, sleep = { sleeps += it }, now = { ++clock }).run(id)
+        assertEquals(PauseReason.Wifi.name, dao.novel(id)!!.pauseReason)
+        assertEquals(mapOf(ChapterState.Verified to 2, ChapterState.Pending to 2), states())
+
+        dao.setIntent(id, DownloadIntent.Running, null, 0)
+        downloader().run(id)
+        assertEquals(mapOf(ChapterState.Verified to 4), states())
+    }
+
+    @Test
     fun aChapterTheAppKeepsDyingOnIsGivenUpAfterThreeTries() {
         val id = novel(3)
         dao.updateChapter(row(1).copy(attempts = MAX_ATTEMPTS))

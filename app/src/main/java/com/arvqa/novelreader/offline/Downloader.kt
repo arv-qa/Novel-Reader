@@ -6,7 +6,7 @@ import com.arvqa.novelreader.data.OfflineDao
 import java.io.IOException
 
 /** Why a download stopped by itself. The reader puts it right, then resumes. */
-enum class PauseReason { SignIn, Captcha, Forbidden, RateLimited, Network, Storage, Failures, TimeLimit }
+enum class PauseReason { SignIn, Captcha, Forbidden, RateLimited, Network, Storage, Failures, TimeLimit, Wifi }
 
 const val MAX_ATTEMPTS = 3
 const val MIN_FREE_BYTES = 200L * 1024 * 1024
@@ -34,7 +34,8 @@ class PacedLoader(
  * Downloads a novel's Pending chapters one at a time, in the list's order. Every change
  * of a chapter's state is saved as it happens, so the app can stop at any point and
  * [ChapterFiles.reconcile] then [run] carry on with nothing lost, skipped or done twice.
- * [freeBytes] is the phone's free storage.
+ * [freeBytes] is the phone's free storage, and [wifiNeeded] is true while the reader wants
+ * Wi-Fi only and the phone is on another connection.
  */
 class Downloader(
     private val dao: OfflineDao,
@@ -43,6 +44,7 @@ class Downloader(
     private val freeBytes: () -> Long,
     private val sleep: (Long) -> Unit = Thread::sleep,
     private val now: () -> Long = System::currentTimeMillis,
+    private val wifiNeeded: () -> Boolean = { false },
 ) {
     /**
      * Runs until novel [id] has no Pending chapter, the reader pauses or cancels it, or
@@ -55,6 +57,7 @@ class Downloader(
         while (dao.novel(id)?.intent == DownloadIntent.Running) {
             val chapter = dao.nextPending(id) ?: return dao.setIntent(id, DownloadIntent.None, null, now())
             if (freeBytes() < MIN_FREE_BYTES) return pause(id, PauseReason.Storage)
+            if (wifiNeeded()) return pause(id, PauseReason.Wifi)
             if (chapter.attempts >= MAX_ATTEMPTS) {
                 // Tried this often already, counting tries the app was stopped in.
                 dao.updateChapter(chapter.copy(state = ChapterState.Failed, error = chapter.error ?: ChapterError.Network.name))
