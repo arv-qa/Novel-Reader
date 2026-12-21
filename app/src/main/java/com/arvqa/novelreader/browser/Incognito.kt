@@ -18,6 +18,8 @@ internal object Incognito {
 
     /** Gives [view] the incognito profile. Call before anything else is done with it. */
     fun use(view: WebView) {
+        // Incognito tabs are only offered where this holds.
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
         if (!leftoversDeleted) {
             leftoversDeleted = true
             // Deletes what a run that was closed with incognito tabs open left behind, which
@@ -28,6 +30,7 @@ internal object Incognito {
     }
 
     fun clear() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
         val profile = ProfileStore.getInstance().getProfile(PROFILE) ?: return
         profile.cookieManager.removeAllCookies(null)
         profile.webStorage.deleteAllData()
