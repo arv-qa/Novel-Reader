@@ -60,6 +60,7 @@ import com.arvqa.novelreader.extract.ChapterExtractor
 import com.arvqa.novelreader.extract.ExtractionResult
 import com.arvqa.novelreader.feedback.feedbackUrl
 import com.arvqa.novelreader.about.AboutScreen
+import com.arvqa.novelreader.home.HomeBanner
 import com.arvqa.novelreader.home.RecentSiteIcons
 import com.arvqa.novelreader.home.RecentSites
 import com.arvqa.novelreader.library.LibraryScreen
@@ -239,6 +240,11 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
             )
         }
         if (onHome) {
+            // The banner fills the space above the centred address bar, below the menu.
+            val bannerHeight = (maxHeight * 0.3f - 60.dp).coerceAtMost(160.dp)
+            if (bannerHeight >= 80.dp) {
+                HomeBanner(Modifier.align(Alignment.TopCenter).padding(start = 16.dp, end = 16.dp, top = 52.dp).fillMaxWidth().height(bannerHeight))
+            }
             MoreMenu(pageUrl, onAbout = { showAbout = true }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
         }
         chapter?.let { current ->
