@@ -1,0 +1,7 @@
+<resources>
+    <!-- Light, like the Compose UI. A dark parent made WebView ask pages for their dark
+         style, and forceDarkAllowed stops the system darkening the light screens. -->
+    <style name="Theme.NovelReader" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>
