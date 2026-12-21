@@ -51,6 +51,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import com.arvqa.novelreader.R
 import com.arvqa.novelreader.adblock.FilterEngine
 import com.arvqa.novelreader.data.AppDatabase
@@ -99,7 +101,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     var onHome by rememberSaveable { mutableStateOf(true) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var client by remember { mutableStateOf<CleanWebViewClient?>(null) }
-    var mode by rememberSaveable { mutableStateOf(BrowseMode.Clean) }
+    var mode by rememberSaveable { mutableStateOf(BrowseMode.Normal) }
     var showModes by remember { mutableStateOf(false) }
     // Reader Mode is open while chapter is set; mode stays the web mode underneath it.
     var chapter by remember { mutableStateOf<Chapter?>(null) }
@@ -116,7 +118,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     /** Opens [url] from the app's own UI, which counts as a user navigation, in its site's web mode. */
     fun load(url: String) {
         onHome = false
-        mode = if (settings.modeFor(url) == BrowseMode.Normal) BrowseMode.Normal else BrowseMode.Clean
+        mode = settings.modeFor(url)
         client?.filtering = mode == BrowseMode.Clean
         client?.userNavigated()
         webView?.loadUrl(url)
@@ -213,6 +215,11 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                                 this.settings.javaScriptEnabled = true
                                 this.settings.domStorageEnabled = true
                                 this.settings.setSupportMultipleWindows(true)
+                                // Some sites refuse in-app browsers, so the app looks like Chrome.
+                                this.settings.userAgentString = chromeUserAgent(this.settings.userAgentString)
+                                if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+                                    WebSettingsCompat.setRequestedWithHeaderOriginAllowList(this.settings, emptySet())
+                                }
                                 val pageClient = CleanWebViewClient(filterEngine) { url, back ->
                                     if (!onHome) address = url
                                     pageUrl = url
@@ -506,3 +513,7 @@ internal fun toUrl(address: String, engine: SearchEngine): String {
 /** Up to 4 seconds of retries after a page load, for chapter text rendered by script. */
 private const val LOAD_RETRIES = 8
 private const val RETRY_DELAY_MS = 500L
+
+/** WebView's user agent without the "; wv" and "Version/4.0" marks that tell sites it is an in-app browser. */
+internal fun chromeUserAgent(webViewAgent: String): String =
+    webViewAgent.replace("; wv)", ")").replace(" Version/4.0", "")

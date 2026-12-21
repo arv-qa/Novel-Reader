@@ -17,13 +17,8 @@ android {
         applicationId = "com.arvqa.novelreader"
         minSdk = 29
         targetSdk = 36
-        versionCode = 7
-        versionName = "2.1.1"
-
-        // Both reference phones are 64-bit ARM; leave out libraries built for other CPUs.
-        ndk {
-            abiFilters += "arm64-v8a"
-        }
+        versionCode = 8
+        versionName = "2.1.2"
     }
 
     signingConfigs {
