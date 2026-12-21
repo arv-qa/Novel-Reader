@@ -1,0 +1,32 @@
+name: Release
+
+# When a change to versionName lands on main, tag that commit v<versionName> and run
+# the Build workflow on the tag, which builds the signed APK and publishes the GitHub
+# Release. Release notes come from docs/releases/v<versionName>.md when the version
+# bump adds that file; without it the release gets GitHub's generated notes.
+on:
+  push:
+    branches: [main]
+    paths: [app/build.gradle.kts]
+  workflow_dispatch:
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to create the tag
+      actions: write # to start the Build workflow
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag the new version and start the release build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v$(sed -n 's/.*versionName = "\(.*\)"/\1/p' app/build.gradle.kts)"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            echo "$TAG already exists; nothing to release."
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+          # A tag pushed with GITHUB_TOKEN starts no workflow, so start the build directly.
+          gh workflow run build.yml --ref "$TAG"
