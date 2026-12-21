@@ -1,6 +1,7 @@
 package com.arvqa.novelreader.library
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,14 +46,17 @@ import kotlinx.coroutines.launch
 /**
  * The novels being read (the latest chapter of each, from reading progress), the saved
  * pages and the pages visited, with a search box that filters all three by title or URL.
- * [onContinue] reopens a chapter in Reader Mode; [onOpen] opens a page.
+ * [onContinue] reopens a chapter in Reader Mode; [onOpen] opens a page. Pressing and holding
+ * an entry calls [onMore], to open it in a new tab, with [read] for a novel.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
     database: AppDatabase,
     settings: Settings,
     onContinue: (url: String) -> Unit,
     onOpen: (url: String) -> Unit,
+    onMore: (url: String, read: Boolean) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -90,7 +94,12 @@ fun LibraryScreen(
                 if (novels.isEmpty()) Empty(if (query.isBlank()) "Novels you read in Reader Mode show up here." else "No novels match.")
                 LazyColumn {
                     items(novels, key = { it.chapterUrl }) { novel ->
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .combinedClickable(onLongClick = { onMore(novel.chapterUrl, true) }, onClick = { onContinue(novel.chapterUrl) })
+                                .padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+                        ) {
                             Column(Modifier.weight(1f)) {
                                 Text(novel.novelTitle ?: novel.siteDomain, style = MaterialTheme.typography.titleMedium)
                                 Text(
@@ -114,7 +123,10 @@ fun LibraryScreen(
                     items(bookmarks, key = { it.key }) { bookmark ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clickable { onOpen(bookmark.url) }.padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(onLongClick = { onMore(bookmark.url, false) }, onClick = { onOpen(bookmark.url) })
+                                .padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(bookmark.title ?: bookmark.url, style = MaterialTheme.typography.titleMedium, maxLines = 2)
@@ -144,7 +156,10 @@ fun LibraryScreen(
                     items(history, key = { it.id }) { entry ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clickable { onOpen(entry.url) }.padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(onLongClick = { onMore(entry.url, false) }, onClick = { onOpen(entry.url) })
+                                .padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(entry.title ?: entry.url, style = MaterialTheme.typography.titleMedium, maxLines = 2)
