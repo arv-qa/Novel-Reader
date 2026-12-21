@@ -15,8 +15,8 @@ enum class DownloadIntent { None, Running, Paused, Cancelled }
 /** Where a chapter's download stands. Only [Verified] chapters can be read offline. */
 enum class ChapterState { Pending, Downloading, Validating, Verified, Failed, Skipped }
 
-/** What the chapter list said about a link, whatever came of loading it. */
-enum class Discovery { Discovered, InvalidLink, Duplicate, Excluded }
+/** What the chapter list said about a link, whatever came of loading it. Excluded links are on another site. */
+enum class Discovery { Discovered, Excluded }
 
 /** Whether the feasibility check tried a chapter. Passing it is not a download. */
 enum class SampleResult { NotTested, Passed, Failed }
@@ -44,7 +44,7 @@ data class OfflineNovel(
  * [normalizeUrl] and names the chapter everywhere: its saved file, reading progress,
  * bookmarks and highlights. [discovery], [sample] and [state] are separate facts.
  * [sha256], [bytes] and [verifiedAt] describe the saved file and are set only with
- * [ChapterState.Verified]. [error] is why it failed, [attempts] how often it was tried,
+ * [ChapterState.Verified]. [error] names why it failed (a ChapterError), [attempts] how often it was tried,
  * and [parts] the addresses of a chapter split over pages, one per line.
  */
 @Entity(

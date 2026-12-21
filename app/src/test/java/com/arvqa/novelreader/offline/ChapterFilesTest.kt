@@ -116,10 +116,10 @@ class ChapterFilesTest {
         saved().forEach { it.delete() }
 
         assertNull(files.open(url(1)))
-        assertEquals(ERROR_MISSING_FILE, dao.chapter(url(1))!!.error)
+        assertEquals(ChapterError.MissingFile.name, dao.chapter(url(1))!!.error)
         files.reconcile(now = 9)
         assertEquals(listOf(ChapterState.Failed, ChapterState.Failed), dao.chapters().map { it.state })
-        assertEquals(ERROR_MISSING_FILE, dao.chapter(url(2))!!.error)
+        assertEquals(ChapterError.MissingFile.name, dao.chapter(url(2))!!.error)
     }
 
     @Test // TC-C02-04
@@ -130,7 +130,7 @@ class ChapterFilesTest {
 
         assertNull(files.open(url(1), now = 9))
         assertEquals(ChapterState.Failed, state(1))
-        assertEquals(ERROR_CORRUPTED, dao.chapter(url(1))!!.error)
+        assertEquals(ChapterError.Corrupted.name, dao.chapter(url(1))!!.error)
         files.reconcile(now = 9)
         assertEquals(ChapterState.Failed, state(1))
         assertTrue(saved().isEmpty())
