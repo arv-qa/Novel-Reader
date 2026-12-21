@@ -128,12 +128,11 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     }
 
     /**
-     * Extracts the chapter from the page as rendered, without fetching it again. [quiet]
-     * skips the message when the page has no chapter, for Reader opened by the site's mode.
+     * Extracts the chapter from the page as rendered, without fetching it again.
      * Right after a page load, [retries] gives pages that render the chapter text with
      * script after loading, such as wtr-lab, a few more tries half a second apart.
      */
-    fun openReader(quiet: Boolean = false, retries: Int = 0) {
+    fun openReader(retries: Int = 0) {
         val view = webView ?: return
         loadingChapter = true
         view.evaluateJavascript("document.documentElement.outerHTML") { json ->
@@ -144,14 +143,14 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     ?: ExtractionResult.Failed("This page has no content yet")
                 if (result !is ExtractionResult.Success && retries > 0) {
                     delay(RETRY_DELAY_MS)
-                    openReader(quiet, retries - 1)
+                    openReader(retries - 1)
                     return@launch
                 }
                 val extracted = when (result) {
                     is ExtractionResult.Success -> result.chapter
                     is ExtractionResult.LowConfidence -> result.chapter
                     is ExtractionResult.Failed -> {
-                        if (!quiet) Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
                         null
                     }
                 }
@@ -223,7 +222,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                                 }
                                 pageClient.filtering = mode == BrowseMode.Clean
                                 pageClient.onPageFinished = {
-                                    val reading = readAfterLoad || chapter != null || settings.modeFor(pageUrl) == BrowseMode.Reader
+                                    val reading = readAfterLoad || chapter != null
                                     if (settings.historyEnabled && pageUrl.startsWith("http")) {
                                         val entry = HistoryEntry(
                                             url = pageUrl,
@@ -236,10 +235,6 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                                     if (readAfterLoad) {
                                         readAfterLoad = false
                                         openReader(retries = LOAD_RETRIES)
-                                    } else if (chapter == null && !loadingChapter && !onHome &&
-                                        settings.modeFor(pageUrl) == BrowseMode.Reader
-                                    ) {
-                                        openReader(quiet = true, retries = LOAD_RETRIES)
                                     }
                                 }
                                 pageClient.onPageError = { pageError = it }
