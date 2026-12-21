@@ -164,7 +164,7 @@ class PageLoader(private val app: NovelReaderApp) {
                     val wait = errorResponse.responseHeaders.orEmpty().entries.firstOrNull { it.key.equals("Retry-After", ignoreCase = true) }
                     answered(errorResponse.statusCode, wait?.value?.trim()?.toIntOrNull())
                 }
-                super.onReceivedHttpError(view, request, errorResponse)
+                // Not the browser's own retry: the downloader retries with its pacing.
             }
         }
         pageClient.onPageFinished = { startSettling(waiting) }

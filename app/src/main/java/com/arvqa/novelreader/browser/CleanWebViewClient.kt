@@ -10,6 +10,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.arvqa.novelreader.adblock.FilterEngine
 import com.arvqa.novelreader.adblock.FilterRequest
+import com.arvqa.novelreader.feedback.SessionLog
 import java.io.ByteArrayInputStream
 
 /**
@@ -80,8 +81,12 @@ open class CleanWebViewClient(
         return filter.shouldBlock(FilterRequest(url.toString(), view.url.orEmpty(), "document"))
     }
 
+    /** The URL last reloaded after a server error, so a second error for it is shown. */
+    private var retriedUrl: String? = null
+
     override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
         pageUrl = url
+        if (url != retriedUrl) retriedUrl = null
         // Back and Forward can show a page without a new request.
         if (errorUrl != null && url != errorUrl) reportError(null)
     }
@@ -93,12 +98,22 @@ open class CleanWebViewClient(
 
     /**
      * A Cloudflare check answers 403 or 503 with a page that passes by itself, so it is
-     * left alone. The cf-mitigated header marks it.
+     * left alone. The cf-mitigated header marks it. A server error (5xx) on a GET is
+     * often gone a moment later, as on noveldex, so the page is reloaded once first.
      */
     override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
         if (!request.isForMainFrame || errorResponse.statusCode < 400) return
         if (errorResponse.responseHeaders.orEmpty().keys.any { it.equals("cf-mitigated", ignoreCase = true) }) return
-        reportError(httpError(request.url.toString(), errorResponse.statusCode, errorResponse.reasonPhrase.orEmpty()))
+        val url = request.url.toString()
+        if (errorResponse.statusCode >= 500 && request.method == "GET" && url != retriedUrl) {
+            retriedUrl = url
+            SessionLog.log("Retrying after HTTP ${errorResponse.statusCode}")
+            // Not if the reader has gone to another page meanwhile.
+            view.postDelayed({ if (pageUrl == url) view.reload() }, SERVER_ERROR_RETRY_MILLIS)
+            return
+        }
+        retriedUrl = null
+        reportError(httpError(url, errorResponse.statusCode, errorResponse.reasonPhrase.orEmpty()))
     }
 
     /** Never loads a page with a bad certificate, as WebView's default, but says why. */
@@ -125,6 +140,8 @@ internal fun sameSite(a: String, b: String): Boolean {
     val y = b.lowercase()
     return x == y || x.endsWith(".$y") || y.endsWith(".$x")
 }
+
+private const val SERVER_ERROR_RETRY_MILLIS = 2_000L
 
 private val IMAGE_EXTENSIONS = listOf(".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg", ".ico")
 private val FONT_EXTENSIONS = listOf(".woff", ".woff2", ".ttf", ".otf")
