@@ -51,8 +51,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.webkit.WebSettingsCompat
-import androidx.webkit.WebViewFeature
 import com.arvqa.novelreader.R
 import com.arvqa.novelreader.adblock.FilterEngine
 import com.arvqa.novelreader.data.AppDatabase
@@ -217,9 +215,6 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                                 this.settings.setSupportMultipleWindows(true)
                                 // Some sites refuse in-app browsers, so the app looks like Chrome.
                                 this.settings.userAgentString = chromeUserAgent(this.settings.userAgentString)
-                                if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
-                                    WebSettingsCompat.setRequestedWithHeaderOriginAllowList(this.settings, emptySet())
-                                }
                                 val pageClient = CleanWebViewClient(filterEngine) { url, back ->
                                     if (!onHome) address = url
                                     pageUrl = url
