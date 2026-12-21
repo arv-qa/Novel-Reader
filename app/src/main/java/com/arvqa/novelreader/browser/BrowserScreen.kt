@@ -7,11 +7,15 @@ import android.os.Build
 import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,6 +26,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -55,6 +60,8 @@ import com.arvqa.novelreader.extract.ChapterExtractor
 import com.arvqa.novelreader.extract.ExtractionResult
 import com.arvqa.novelreader.feedback.feedbackUrl
 import com.arvqa.novelreader.about.AboutScreen
+import com.arvqa.novelreader.home.RecentSiteIcons
+import com.arvqa.novelreader.home.RecentSites
 import com.arvqa.novelreader.library.LibraryScreen
 import com.arvqa.novelreader.reader.ReaderScreen
 import kotlinx.coroutines.Dispatchers
@@ -64,7 +71,8 @@ import org.json.JSONTokener
 
 /**
  * Address bar over a filtered WebView, with Reader Mode drawn over the page. The page
- * area waits until [filterEngine] has loaded.
+ * area waits until [filterEngine] has loaded. The home screen puts the address bar in the
+ * middle with the recent sites below it, over the page, which stays loaded underneath.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -76,11 +84,11 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
     var pageUrl by rememberSaveable { mutableStateOf("") }
     var showLibrary by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+    var onHome by rememberSaveable { mutableStateOf(true) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var client by remember { mutableStateOf<CleanWebViewClient?>(null) }
     var mode by rememberSaveable { mutableStateOf(BrowseMode.Clean) }
     var showModes by remember { mutableStateOf(false) }
-    var showMenu by remember { mutableStateOf(false) }
     // Reader Mode is open while chapter is set; mode stays the web mode underneath it.
     var chapter by remember { mutableStateOf<Chapter?>(null) }
     var startParagraph by remember { mutableIntStateOf(0) }
@@ -88,13 +96,20 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
     var readAfterLoad by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val recentSites = remember { RecentSites(context) }
     val pageKey = normalizeUrl(pageUrl)
     val bookmarked by remember(pageKey) { database.bookmarks().isSaved(pageKey) }.collectAsState(false)
 
     /** Opens [url] from the app's own UI, which counts as a user navigation. */
     fun load(url: String) {
+        onHome = false
         client?.userNavigated()
         webView?.loadUrl(url)
+    }
+
+    fun leaveHome() {
+        onHome = false
+        address = pageUrl
     }
 
     /** Extracts the chapter from the page as rendered, without fetching it again. */
@@ -122,47 +137,39 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
         }
     }
 
-    Box(modifier) {
+    BoxWithConstraints(modifier) {
+        val topGap by animateDpAsState(if (onHome) maxHeight * 0.3f else 0.dp)
         Column {
-            TextField(
-                value = address,
-                onValueChange = { address = it },
-                placeholder = { Text("Enter a novel's web address") },
-                singleLine = true,
-                shape = RoundedCornerShape(50),
-                colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { load(toUrl(address)) }),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            )
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BrowseModeChip(mode, onClick = { showModes = true })
-                Box {
-                    IconButton(onClick = { showMenu = true }) {
-                        Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
+            Spacer(Modifier.height(topGap))
+            Row(Modifier.padding(start = if (onHome) 0.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!onHome) {
+                    IconButton(onClick = {
+                        onHome = true
+                        address = ""
+                    }) {
+                        Icon(painterResource(R.drawable.ic_home), contentDescription = "Home")
                     }
-                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Send feedback") },
-                            onClick = {
-                                showMenu = false
-                                val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-                                val url = feedbackUrl(version, Build.VERSION.RELEASE, "${Build.MANUFACTURER} ${Build.MODEL}", pageUrl)
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("About and updates") },
-                            onClick = {
-                                showMenu = false
-                                showAbout = true
-                            },
-                        )
-                    }
+                }
+                TextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    placeholder = { Text("Enter a novel's web address") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(50),
+                    colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { load(toUrl(address)) }),
+                    modifier = Modifier.fillMaxWidth().padding(start = if (onHome) 12.dp else 0.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                )
+            }
+            if (!onHome) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    BrowseModeChip(mode, onClick = { showModes = true })
+                    MoreMenu(pageUrl, onAbout = { showAbout = true })
                 }
             }
             // Clip, because a WebView with no page yet fills its whole canvas, which in Compose
@@ -178,8 +185,9 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
                                 settings.domStorageEnabled = true
                                 settings.setSupportMultipleWindows(true)
                                 val pageClient = CleanWebViewClient(filterEngine) { url, back ->
-                                    address = url
+                                    if (!onHome) address = url
                                     pageUrl = url
+                                    recentSites.visited(url)
                                     canGoBack = back
                                     canGoForward = this.canGoForward()
                                 }
@@ -191,7 +199,9 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
                                     }
                                 }
                                 webViewClient = pageClient
-                                webChromeClient = PopupChromeClient { pageClient.filtering }
+                                webChromeClient = PopupChromeClient { pageClient.filtering }.apply {
+                                    onIcon = recentSites::saveIcon
+                                }
                                 installCosmeticFilter(this, filterEngine) { pageClient.filtering }
                                 client = pageClient
                                 webView = this
@@ -201,12 +211,20 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
+                if (onHome) {
+                    // A Surface takes the touches, so none reach the page underneath.
+                    Surface(Modifier.fillMaxSize()) {
+                        RecentSiteIcons(recentSites, onOpen = ::load)
+                    }
+                }
             }
+            // On the home screen, Back returns to the page and the page's own controls are off.
             BottomBar(
-                canGoBack = canGoBack,
-                canGoForward = canGoForward,
-                bookmarked = bookmarked,
-                onBack = { webView?.goBack() },
+                canGoBack = if (onHome) pageUrl.isNotEmpty() else canGoBack,
+                canGoForward = canGoForward && !onHome,
+                canBookmark = !onHome,
+                bookmarked = bookmarked && !onHome,
+                onBack = { if (onHome) leaveHome() else webView?.goBack() },
                 onForward = { webView?.goForward() },
                 onBookmark = {
                     scope.launch {
@@ -219,6 +237,9 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
                 },
                 onLibrary = { showLibrary = true },
             )
+        }
+        if (onHome) {
+            MoreMenu(pageUrl, onAbout = { showAbout = true }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
         }
         chapter?.let { current ->
             ReaderScreen(
@@ -284,9 +305,40 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
         )
     }
     BackHandler(enabled = canGoBack) { webView?.goBack() }
+    BackHandler(enabled = onHome && pageUrl.isNotEmpty()) { leaveHome() }
     BackHandler(enabled = chapter != null) { chapter = null }
     BackHandler(enabled = showLibrary) { showLibrary = false }
     BackHandler(enabled = showAbout) { showAbout = false }
+}
+
+/** Send feedback and About, behind the three-dot button. */
+@Composable
+private fun MoreMenu(pageUrl: String, onAbout: () -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    var showMenu by remember { mutableStateOf(false) }
+    Box(modifier) {
+        IconButton(onClick = { showMenu = true }) {
+            Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
+        }
+        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+            DropdownMenuItem(
+                text = { Text("Send feedback") },
+                onClick = {
+                    showMenu = false
+                    val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+                    val url = feedbackUrl(version, Build.VERSION.RELEASE, "${Build.MANUFACTURER} ${Build.MODEL}", pageUrl)
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("About and updates") },
+                onClick = {
+                    showMenu = false
+                    onAbout()
+                },
+            )
+        }
+    }
 }
 
 /** Back, Forward, Bookmark and Library, as in the mockup's Clean Web screen. */
@@ -294,6 +346,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
 private fun BottomBar(
     canGoBack: Boolean,
     canGoForward: Boolean,
+    canBookmark: Boolean,
     bookmarked: Boolean,
     onBack: () -> Unit,
     onForward: () -> Unit,
@@ -307,7 +360,7 @@ private fun BottomBar(
         IconButton(onClick = onForward, enabled = canGoForward) {
             Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = "Forward")
         }
-        IconButton(onClick = onBookmark) {
+        IconButton(onClick = onBookmark, enabled = canBookmark) {
             Icon(
                 painterResource(if (bookmarked) R.drawable.ic_bookmark else R.drawable.ic_bookmark_border),
                 contentDescription = if (bookmarked) "Remove bookmark" else "Bookmark this page",
