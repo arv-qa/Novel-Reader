@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -345,6 +346,17 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
         }
     }
 
+    /** Turns Desktop site on or off for the selected tab and reloads its page. */
+    fun toggleDesktopSite() {
+        val tab = tabs.selected
+        tab.desktop = !tab.desktop
+        SessionLog.log("Desktop site: ${tab.desktop}")
+        tab.webView?.let {
+            applyDesktopSite(it, tab)
+            it.reload()
+        }
+    }
+
     /** Makes [tab]'s WebView and loads its page, from its saved Back and Forward list if it was unloaded. */
     fun createWebView(tab: Tab, filterEngine: FilterEngine) {
         tab.webView = WebView(context).apply {
@@ -353,7 +365,8 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
             this.settings.domStorageEnabled = true
             this.settings.setSupportMultipleWindows(true)
             // Some sites refuse in-app browsers, so the app looks like Chrome.
-            this.settings.userAgentString = chromeUserAgent(this.settings.userAgentString)
+            tab.desktopScript = null // It belonged to the tab's last WebView, if it had one.
+            applyDesktopSite(this, tab)
             val pageClient = CleanWebViewClient(filterEngine) { url, back ->
                 if (tab === tabs.selected && !onHome) address = url
                 tab.url = url
@@ -495,6 +508,8 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                         pageUrl, database, settings, onAbout = { showAbout = true }, onFind = { finding = true },
                         onReportReader = ::reportExtraction,
                         onPickText = if (selectedTab.incognito) null else ::startPicking,
+                        desktopSite = selectedTab.desktop,
+                        onDesktopSite = ::toggleDesktopSite,
                     )
                 }
             }
@@ -737,6 +752,8 @@ private fun MoreMenu(
     onFind: (() -> Unit)? = null,
     onReportReader: (() -> Unit)? = null,
     onPickText: (() -> Unit)? = null,
+    desktopSite: Boolean = false,
+    onDesktopSite: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -841,7 +858,17 @@ private fun MoreMenu(
                     },
                 )
             }
-DropdownMenuItem(
+            if (onDesktopSite != null) {
+                DropdownMenuItem(
+                    text = { Text("Desktop site") },
+                    trailingIcon = { Checkbox(checked = desktopSite, onCheckedChange = null) },
+                    onClick = {
+                        showMenu = false
+                        onDesktopSite()
+                    },
+                )
+            }
+            DropdownMenuItem(
                 text = { Text(if (settings.fullScreen) "Exit full screen" else "Full screen") },
                 onClick = {
                     showMenu = false
