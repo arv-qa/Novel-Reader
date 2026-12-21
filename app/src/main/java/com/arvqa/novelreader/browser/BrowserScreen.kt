@@ -51,6 +51,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import com.arvqa.novelreader.R
 import com.arvqa.novelreader.adblock.FilterEngine
 import com.arvqa.novelreader.data.AppDatabase
@@ -213,6 +215,11 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                                 this.settings.javaScriptEnabled = true
                                 this.settings.domStorageEnabled = true
                                 this.settings.setSupportMultipleWindows(true)
+                                // Some sites refuse in-app browsers, so the app looks like Chrome.
+                                this.settings.userAgentString = chromeUserAgent(this.settings.userAgentString)
+                                if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+                                    WebSettingsCompat.setRequestedWithHeaderOriginAllowList(this.settings, emptySet())
+                                }
                                 val pageClient = CleanWebViewClient(filterEngine) { url, back ->
                                     if (!onHome) address = url
                                     pageUrl = url
@@ -506,3 +513,7 @@ internal fun toUrl(address: String, engine: SearchEngine): String {
 /** Up to 4 seconds of retries after a page load, for chapter text rendered by script. */
 private const val LOAD_RETRIES = 8
 private const val RETRY_DELAY_MS = 500L
+
+/** WebView's user agent without the "; wv" and "Version/4.0" marks that tell sites it is an in-app browser. */
+internal fun chromeUserAgent(webViewAgent: String): String =
+    webViewAgent.replace("; wv)", ")").replace(" Version/4.0", "")
