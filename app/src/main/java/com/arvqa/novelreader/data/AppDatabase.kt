@@ -16,7 +16,7 @@ import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Database(
-    entities = [ChapterProgress::class, Bookmark::class, HistoryEntry::class, Highlight::class],
+    entities = [ChapterProgress::class, Bookmark::class, HistoryEntry::class, Highlight::class, NovelStatus::class],
     version = 3,
     autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
@@ -25,6 +25,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun bookmarks(): BookmarkDao
     abstract fun history(): HistoryDao
     abstract fun highlights(): HighlightDao
+    abstract fun novelStatuses(): NovelStatusDao
 }
 
 /**
@@ -164,4 +165,28 @@ interface HighlightDao {
 
     @Delete
     suspend fun delete(highlights: List<Highlight>)
+}
+
+/**
+ * Where the reader is with a novel, such as Completed: a [com.arvqa.novelreader.library.ReadingStatus]
+ * name. A novel is a [siteDomain] and [novelTitle], as in [ChapterProgress], with "" for no title.
+ */
+@Entity(tableName = "novel_status", primaryKeys = ["site_domain", "novel_title"])
+data class NovelStatus(
+    @ColumnInfo(name = "site_domain") val siteDomain: String,
+    @ColumnInfo(name = "novel_title") val novelTitle: String,
+    val status: String,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+
+@Dao
+interface NovelStatusDao {
+    @Query("SELECT * FROM novel_status")
+    fun all(): Flow<List<NovelStatus>>
+
+    @Upsert
+    suspend fun save(status: NovelStatus)
+
+    @Query("DELETE FROM novel_status WHERE site_domain = :siteDomain AND novel_title = :novelTitle")
+    suspend fun delete(siteDomain: String, novelTitle: String)
 }

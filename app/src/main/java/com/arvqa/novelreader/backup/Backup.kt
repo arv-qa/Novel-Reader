@@ -5,6 +5,7 @@ import com.arvqa.novelreader.data.Bookmark
 import com.arvqa.novelreader.data.ChapterProgress
 import com.arvqa.novelreader.data.Highlight
 import com.arvqa.novelreader.data.HistoryEntry
+import com.arvqa.novelreader.data.NovelStatus
 import com.arvqa.novelreader.settings.Settings
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
@@ -14,7 +15,7 @@ import org.json.JSONObject
 const val BACKUP_FORMAT = 2
 
 /**
- * Reading progress, bookmarks, history, highlights and settings as one JSON document. Settings are
+ * Reading progress, bookmarks, history, highlights, novel statuses and settings as one JSON document. Settings are
  * read on the main thread, so call this from there; the database calls suspend.
  */
 suspend fun exportBackup(database: AppDatabase, settings: Settings): String {
@@ -26,11 +27,12 @@ suspend fun exportBackup(database: AppDatabase, settings: Settings): String {
         .put("bookmarks", JSONArray(database.bookmarks().all().first().map { it.toJson() }))
         .put("history", JSONArray(database.history().all().first().map { it.toJson() }))
         .put("highlights", JSONArray(database.highlights().all().map { it.toJson() }))
+        .put("novel_statuses", JSONArray(database.novelStatuses().all().first().map { it.toJson() }))
     return json.toString(2)
 }
 
 /**
- * Merges a backup into the app: a chapter, bookmark or history page already here keeps
+ * Merges a backup into the app: a chapter, bookmark, history page or novel status already here keeps
  * whichever copy is newer, and a highlight is added unless the same one is here. Throws [IllegalArgumentException] for a file this app can't read.
  */
 suspend fun importBackup(database: AppDatabase, settings: Settings, text: String) {
@@ -62,6 +64,12 @@ suspend fun importBackup(database: AppDatabase, settings: Settings, text: String
     json.optJSONArray("highlights").objects().map(::highlightFrom)
         .filter { it.copy(color = 0, createdAt = 0) !in highlightsNow }
         .forEach { highlightDao.insert(it) }
+
+    val statusDao = database.novelStatuses()
+    val statusesNow = statusDao.all().first().associate { (it.siteDomain to it.novelTitle) to it.updatedAt }
+    json.optJSONArray("novel_statuses").objects().map(::statusFrom)
+        .filter { isNewer(statusesNow[it.siteDomain to it.novelTitle], it.updatedAt) }
+        .forEach { statusDao.save(it) }
 
     json.optJSONObject("settings")?.let(settings::restore)
 }
@@ -136,4 +144,17 @@ private fun highlightFrom(json: JSONObject) = Highlight(
     text = json.getString("text"),
     color = json.getInt("color"),
     createdAt = json.getLong("created_at"),
+)
+
+private fun NovelStatus.toJson() = JSONObject()
+    .put("site_domain", siteDomain)
+    .put("novel_title", novelTitle)
+    .put("status", status)
+    .put("updated_at", updatedAt)
+
+private fun statusFrom(json: JSONObject) = NovelStatus(
+    siteDomain = json.getString("site_domain"),
+    novelTitle = json.getString("novel_title"),
+    status = json.getString("status"),
+    updatedAt = json.getLong("updated_at"),
 )
