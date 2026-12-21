@@ -157,4 +157,13 @@ class ChapterExtractorTest {
         assertTrue(chapter.blocks.none { it is ReaderBlock.Heading })
         assertEquals(6, chapter.blocks.size)
     }
+
+    @Test
+    fun outlineNamesTheRuleAndElementsButNoPageText() {
+        val outline = ChapterExtractor.outline(bloggerPage, "https://lantern.blogspot.com/2026/11/chapter-12.html")
+        assertTrue(outline, outline.startsWith("Rule: Blogger\nResult: Success\nParagraphs: 7,"))
+        assertTrue(outline, outline.contains("Previous link: found, next link: found"))
+        assertTrue(outline, outline.contains("div.post > div.post-body.entry-content"))
+        assertTrue(outline, "lanterns" !in outline && "Quiet Gate" !in outline)
+    }
 }

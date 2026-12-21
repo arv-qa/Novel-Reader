@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -94,7 +96,8 @@ import kotlinx.coroutines.launch
  * progress only with [saveProgress], which is off in incognito tabs. Text selected in a
  * paragraph can be highlighted: [highlights] are this chapter's, and [onHighlight] and
  * [onRemoveHighlights] save and delete them. When Reader Mode closes, [onClose] gets the
- * text of the paragraph at the top, so the web page can scroll to it.
+ * text of the paragraph at the top, so the web page can scroll to it. [onReport] reports
+ * text that came out wrong.
  */
 @Composable
 fun ReaderScreen(
@@ -106,6 +109,7 @@ fun ReaderScreen(
     onProgress: (paragraph: Int, percent: Float) -> Unit,
     onBack: () -> Unit,
     onClose: (chapterUrl: String, paragraphText: String) -> Unit,
+    onReport: () -> Unit,
     onOpen: (url: String) -> Unit,
     highlights: List<Highlight>,
     onHighlight: (Highlight) -> Unit,
@@ -321,6 +325,21 @@ fun ReaderScreen(
                     }
                     IconButton(onClick = { showTextSettings = true }) {
                         Text("Aa", fontSize = 18.sp)
+                    }
+                    Box {
+                        var showMenu by remember { mutableStateOf(false) }
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
+                        }
+                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Report text that looks wrong") },
+                                onClick = {
+                                    showMenu = false
+                                    onReport()
+                                },
+                            )
+                        }
                     }
                 }
             }

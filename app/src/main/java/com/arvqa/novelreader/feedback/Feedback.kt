@@ -11,8 +11,17 @@ internal const val MAX_URL_LENGTH = 7500
  * GitHub's new-issue form with the details filled in. The reader signs in to GitHub
  * there and attaches screenshots with the form's own file picker. [log] is this session's
  * [SessionLog], folded away at the end; a link can't carry a file, so it goes in the text.
+ * A bad-extraction report gives its own [title] and [details], the page's outline.
  */
-fun feedbackUrl(appVersion: String, androidVersion: String, device: String, pageUrl: String, log: List<String>): String {
+fun feedbackUrl(
+    appVersion: String,
+    androidVersion: String,
+    device: String,
+    pageUrl: String,
+    log: List<String>,
+    title: String = "Feedback: ",
+    details: String? = null,
+): String {
     val form = """
         |**What happened, or what would you like?**
         |
@@ -23,12 +32,12 @@ fun feedbackUrl(appVersion: String, androidVersion: String, device: String, page
         |---
         |App $appVersion · Android $androidVersion · $device
         |Page: ${pageUrl.ifEmpty { "none" }}
-    """.trimMargin()
+    """.trimMargin() + details?.let { "\n\n```\n$it\n```" }.orEmpty()
     var lines = log
     while (true) {
         val body = if (lines.isEmpty()) form else form + "\n\n<details><summary>Session log</summary>\n\n```\n" +
             lines.joinToString("\n") + "\n```\n</details>"
-        val url = "$NEW_ISSUE?title=${encode("Feedback: ")}&body=${encode(body)}"
+        val url = "$NEW_ISSUE?title=${encode(title)}&body=${encode(body)}"
         if (url.length <= MAX_URL_LENGTH || lines.isEmpty()) return url
         lines = lines.drop(maxOf(1, lines.size / 10))
     }

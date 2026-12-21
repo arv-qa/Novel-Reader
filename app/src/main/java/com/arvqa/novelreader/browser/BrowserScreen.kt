@@ -227,6 +227,24 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
         }
     }
 
+    /** Opens a GitHub issue about how Reader Mode reads this page, with the page's outline but none of its text. */
+    fun reportExtraction() {
+        val view = tabs.selected.webView ?: return
+        val url = view.url.orEmpty()
+        view.evaluateJavascript("document.documentElement.outerHTML") { json ->
+            val html = JSONTokener(json).nextValue() as? String ?: return@evaluateJavascript
+            scope.launch {
+                val outline = withContext(Dispatchers.Default) { ChapterExtractor.outline(html, url) }
+                val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+                val report = feedbackUrl(
+                    version, Build.VERSION.RELEASE, "${Build.MANUFACTURER} ${Build.MODEL}", url, SessionLog.lines(),
+                    title = "Reader: ${Uri.parse(url).host.orEmpty()}", details = outline,
+                )
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(report)))
+            }
+        }
+    }
+
     /** Switches the selected tab to [selected], or opens Reader Mode over it. */
     fun selectMode(selected: BrowseMode) {
         val tab = tabs.selected
@@ -371,7 +389,10 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BrowseModeButtons(selectedTab.mode, onSelect = ::selectMode, modifier = Modifier.weight(1f))
-                    MoreMenu(pageUrl, database, settings, onAbout = { showAbout = true }, onFind = { finding = true })
+                    MoreMenu(
+                        pageUrl, database, settings, onAbout = { showAbout = true }, onFind = { finding = true },
+                        onReportReader = ::reportExtraction,
+                    )
                 }
             }
             // Clip, because a WebView with no page yet fills its whole canvas, which in Compose
@@ -472,6 +493,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     }
                 },
                 onBack = { chapter = null },
+                onReport = ::reportExtraction,
                 onClose = { url, text ->
                     val view = tabs.selected.webView
                     if (view != null && normalizeUrl(view.url.orEmpty()) == normalizeUrl(url)) {
@@ -554,7 +576,10 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     BackHandler(enabled = finding && !onHome) { finding = false }
 }
 
-/** Find in page (on a page only), Back up, Restore, Search engine, Send feedback and About, behind the three-dot button. */
+/**
+ * Find in page and Report a Reader problem (on a page only), Back up, Restore, Search engine,
+ * Send feedback and About, behind the three-dot button.
+ */
 @Composable
 private fun MoreMenu(
     pageUrl: String,
@@ -563,6 +588,7 @@ private fun MoreMenu(
     onAbout: () -> Unit,
     modifier: Modifier = Modifier,
     onFind: (() -> Unit)? = null,
+    onReportReader: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -649,6 +675,15 @@ private fun MoreMenu(
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 },
             )
+            if (onReportReader != null) {
+                DropdownMenuItem(
+                    text = { Text("Report a Reader problem") },
+                    onClick = {
+                        showMenu = false
+                        onReportReader()
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text("About and updates") },
                 onClick = {

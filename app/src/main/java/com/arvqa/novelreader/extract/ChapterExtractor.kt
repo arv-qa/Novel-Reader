@@ -54,6 +54,40 @@ object ChapterExtractor {
         }
     }
 
+    /**
+     * How [extract] reads the page, for a bad-extraction report: the rule it uses, the
+     * result, whether it found chapter links, and the five elements holding the most text.
+     * It names elements by tag, id and classes only, so no page text goes in a report.
+     */
+    fun outline(html: String, url: String): String {
+        val result = extract(html, url)
+        val doc = Jsoup.parse(html, url)
+        doc.select(STRIPPED).remove()
+        val rule = when {
+            isBlogger(doc, url) && doc.selectFirst(".post-body") != null -> "Blogger"
+            chapterBlock(doc, url) != null -> "Chapter block"
+            else -> "Densest element"
+        }
+        val chapter = (result as? ExtractionResult.Success)?.chapter ?: (result as? ExtractionResult.LowConfidence)?.chapter
+        val paragraphs = chapter?.blocks?.filterIsInstance<ReaderBlock.Paragraph>().orEmpty()
+        val reason = (result as? ExtractionResult.LowConfidence)?.reason ?: (result as? ExtractionResult.Failed)?.reason
+        val candidates = textScores(doc).entries.sortedByDescending { it.value }.take(5)
+        return buildString {
+            appendLine("Rule: $rule")
+            appendLine("Result: ${result::class.simpleName}${reason?.let { " ($it)" }.orEmpty()}")
+            appendLine("Paragraphs: ${paragraphs.size}, ${paragraphs.sumOf { it.text.length }} characters")
+            appendLine("Previous link: ${if (chapter?.prevUrl != null) "found" else "none"}, next link: ${if (chapter?.nextUrl != null) "found" else "none"}")
+            appendLine("Elements with the most text (score):")
+            candidates.forEach { (el, score) -> appendLine("- ${path(el)} ($score)") }
+        }.trimEnd()
+    }
+
+    /** [el] and up to three ancestors as `tag#id.class`, outermost first. */
+    private fun path(el: Element): String =
+        (el.parents().take(3).reversed() + el).joinToString(" > ") { e ->
+            e.tagName() + (if (e.id().isEmpty()) "" else "#" + e.id()) + e.classNames().take(3).joinToString("") { ".$it" }
+        }
+
     private fun isBlogger(doc: Document, url: String): Boolean =
         url.substringAfter("://").substringBefore('/').endsWith(".blogspot.com") ||
             doc.selectFirst("meta[name=generator]")?.attr("content").equals("blogger", ignoreCase = true)
@@ -90,7 +124,11 @@ object ChapterExtractor {
      * splits its text with <br> holds the paragraphs itself, so it keeps its own text and
      * its parent gets the half.
      */
-    private fun densestElement(doc: Document): Element? {
+    private fun densestElement(doc: Document): Element? =
+        textScores(doc).maxByOrNull { it.value }?.key?.takeIf { it.text().isNotBlank() }
+
+    /** Each element's text score, as [densestElement] counts it. */
+    private fun textScores(doc: Document): Map<Element, Int> {
         val scores = LinkedHashMap<Element, Int>()
         fun add(el: Element?, score: Int) {
             if (el != null && score > 0) scores[el] = (scores[el] ?: 0) + score
@@ -110,7 +148,7 @@ object ChapterExtractor {
                 add(paragraph.parent()?.parent(), length / 2)
             }
         }
-        return scores.maxByOrNull { it.value }?.key?.takeIf { it.text().isNotBlank() }
+        return scores
     }
 
     /**

@@ -43,4 +43,11 @@ class FeedbackTest {
         assertTrue(body.contains("line 1000\n```"))
         assertFalse(body.contains("line 1\n"))
     }
+
+    @Test
+    fun extractionReportHasItsOwnTitleAndTheOutline() {
+        val url = feedbackUrl("4.0.0", "14", "samsung SM-M526B", "https://a.com/c/1", emptyList(), title = "Reader: a.com", details = "Rule: Densest element")
+        assertTrue(url.contains("?title=Reader%3A+a.com&"))
+        assertTrue(body(url).endsWith("Page: https://a.com/c/1\n\n```\nRule: Densest element\n```"))
+    }
 }
