@@ -131,4 +131,12 @@ class ChapterExtractorTest {
         val texts = paragraphsOf(genericPage("<div id=\"content\">" + (1..10).joinToString("<br><br>") { "Line $it. ${line.repeat(it)}" } + "</div>"))
         assertEquals(10, texts.size)
     }
+
+    @Test
+    fun paragraphsWrappedTwiceAreReadInFull() {
+        val texts = paragraphsOf(genericPage("<div class=\"cha-words\">" + (1..10).joinToString("") {
+            "<div class=\"para\"><div class=\"dib\"><p>Line $it. ${line.repeat(it)}</p><i class=\"icon\"></i></div></div>"
+        } + "</div>"))
+        assertEquals((1..10).map { "Line $it." }, texts.map { it.substringBefore(" The") })
+    }
 }
