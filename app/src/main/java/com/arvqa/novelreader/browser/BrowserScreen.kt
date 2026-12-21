@@ -1,7 +1,9 @@
 package com.arvqa.novelreader.browser
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -16,6 +18,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -48,6 +52,7 @@ import com.arvqa.novelreader.data.normalizeUrl
 import com.arvqa.novelreader.extract.Chapter
 import com.arvqa.novelreader.extract.ChapterExtractor
 import com.arvqa.novelreader.extract.ExtractionResult
+import com.arvqa.novelreader.feedback.feedbackUrl
 import com.arvqa.novelreader.library.LibraryScreen
 import com.arvqa.novelreader.reader.ReaderScreen
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +77,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
     var client by remember { mutableStateOf<CleanWebViewClient?>(null) }
     var mode by rememberSaveable { mutableStateOf(BrowseMode.Clean) }
     var showModes by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
     // Reader Mode is open while chapter is set; mode stays the web mode underneath it.
     var chapter by remember { mutableStateOf<Chapter?>(null) }
     var startParagraph by remember { mutableIntStateOf(0) }
@@ -126,7 +132,29 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
                 keyboardActions = KeyboardActions(onGo = { load(toUrl(address)) }),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             )
-            BrowseModeChip(mode, onClick = { showModes = true }, Modifier.padding(horizontal = 12.dp))
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BrowseModeChip(mode, onClick = { showModes = true })
+                Box {
+                    IconButton(onClick = { showMenu = true }) {
+                        Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
+                    }
+                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Send feedback") },
+                            onClick = {
+                                showMenu = false
+                                val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+                                val url = feedbackUrl(version, Build.VERSION.RELEASE, "${Build.MANUFACTURER} ${Build.MODEL}", pageUrl)
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            },
+                        )
+                    }
+                }
+            }
             Box(Modifier.weight(1f)) {
                 if (filterEngine == null) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
