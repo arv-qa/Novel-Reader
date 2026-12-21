@@ -15,6 +15,7 @@ data class Sample(val url: String, val title: String, val error: ChapterError?, 
  * What a feasibility check found. It counts three different things and never mixes them:
  * chapters [discovered] in the list, chapters tested ([samples]), and, later, chapters
  * downloaded. An untested chapter is not known to work; each one is checked as it downloads.
+ * [inferred] of the discovered chapters are not links on the page but worked out from its numbering.
  */
 data class Report(
     val outcome: Outcome,
@@ -26,6 +27,7 @@ data class Report(
     val duplicates: Int,
     val invalid: Int,
     val samples: List<Sample>,
+    val inferred: Int = 0,
 ) {
     val passed get() = samples.count { it.error == null }
     val failed get() = samples.size - passed
@@ -39,7 +41,7 @@ data class Report(
 
     /** One line of facts, then one tab-separated line per sample. No line holds a tab or line break of its own. */
     fun encode(): String = (
-        listOf(listOf(FORMAT, outcome, discovered, offSite, pages, stop ?: "", problem ?: "", duplicates, invalid).joinToString("\t")) +
+        listOf(listOf(FORMAT, outcome, discovered, offSite, pages, stop ?: "", problem ?: "", duplicates, invalid, inferred).joinToString("\t")) +
             samples.map { listOf(it.url, it.title.replace(SEPARATORS, " "), it.error ?: "", it.bytes).joinToString("\t") }
         ).joinToString("\n")
 
@@ -64,6 +66,8 @@ data class Report(
                     val (url, title, error, bytes) = line.split('\t')
                     Sample(url, title, error.ifEmpty { null }?.let(ChapterError::valueOf), bytes.toInt())
                 },
+                // Reports saved before chapters could be worked out from numbering lack this.
+                inferred = facts.getOrNull(9)?.toInt() ?: 0,
             )
         }.getOrNull()
     }
@@ -101,7 +105,7 @@ fun checkFeasibility(indexUrl: String, load: (String) -> Page, fetcher: ChapterF
         else -> Outcome.Supported
     }
     val report = Report(
-        outcome, onSite.size, found.chapters.size - onSite.size, found.pages, found.stop, found.problem, found.duplicates, found.invalid, samples,
+        outcome, onSite.size, found.chapters.size - onSite.size, found.pages, found.stop, found.problem, found.duplicates, found.invalid, samples, found.inferred,
     )
     return Check(report, found.chapters)
 }

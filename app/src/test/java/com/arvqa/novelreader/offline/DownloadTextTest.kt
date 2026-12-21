@@ -44,4 +44,12 @@ class DownloadTextTest {
         assertEquals("", pauseText(null))
         assertEquals("", pauseText("NotAReason"))
     }
+
+    @Test
+    fun `chapters worked out from the numbering are said apart from the ones on the page`() {
+        val report = report(Outcome.Supported, 897, emptyList()).copy(inferred = 885)
+        assertTrue(reportLines(report)[1].startsWith("The page shows 12 of them. The other 885 are worked out"))
+        assertEquals(885, Report.decode(report.encode())!!.inferred)
+        assertEquals(0, Report.decode(report.encode().lines()[0].substringBeforeLast('\t'))!!.inferred)
+    }
 }
