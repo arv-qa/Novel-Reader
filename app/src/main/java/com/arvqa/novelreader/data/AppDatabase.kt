@@ -44,6 +44,9 @@ interface ChapterProgressDao {
     @Query("SELECT * FROM chapter_progress WHERE chapter_url = :chapterUrl")
     suspend fun get(chapterUrl: String): ChapterProgress?
 
+    @Query("SELECT * FROM chapter_progress")
+    suspend fun all(): List<ChapterProgress>
+
     @Upsert
     suspend fun save(progress: ChapterProgress)
 

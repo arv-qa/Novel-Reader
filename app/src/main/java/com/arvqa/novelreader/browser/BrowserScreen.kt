@@ -7,6 +7,8 @@ import android.os.Build
 import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,6 +63,8 @@ import com.arvqa.novelreader.extract.ChapterExtractor
 import com.arvqa.novelreader.extract.ExtractionResult
 import com.arvqa.novelreader.feedback.feedbackUrl
 import com.arvqa.novelreader.about.AboutScreen
+import com.arvqa.novelreader.backup.exportBackup
+import com.arvqa.novelreader.backup.importBackup
 import com.arvqa.novelreader.home.HomeBanner
 import com.arvqa.novelreader.home.RecentSiteIcons
 import com.arvqa.novelreader.home.RecentSites
@@ -178,7 +182,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BrowseModeChip(mode, onClick = { showModes = true })
-                    MoreMenu(pageUrl, onAbout = { showAbout = true })
+                    MoreMenu(pageUrl, database, settings, onAbout = { showAbout = true })
                 }
             }
             // Clip, because a WebView with no page yet fills its whole canvas, which in Compose
@@ -267,7 +271,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
             if (bannerHeight >= 80.dp) {
                 HomeBanner(Modifier.align(Alignment.TopCenter).padding(start = 16.dp, end = 16.dp, top = 52.dp).fillMaxWidth().height(bannerHeight))
             }
-            MoreMenu(pageUrl, onAbout = { showAbout = true }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
+            MoreMenu(pageUrl, database, settings, onAbout = { showAbout = true }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
         }
         chapter?.let { current ->
             ReaderScreen(
@@ -342,16 +346,65 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     BackHandler(enabled = showAbout) { showAbout = false }
 }
 
-/** Send feedback and About, behind the three-dot button. */
+/** Back up, Restore, Send feedback and About, behind the three-dot button. */
 @Composable
-private fun MoreMenu(pageUrl: String, onAbout: () -> Unit, modifier: Modifier = Modifier) {
+private fun MoreMenu(pageUrl: String, database: AppDatabase, settings: Settings, onAbout: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showMenu by remember { mutableStateOf(false) }
+
+    fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+
+    // The Storage Access Framework picks the file, so no storage permission is needed.
+    val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val text = exportBackup(database, settings)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri, "wt")!!.bufferedWriter().use { it.write(text) }
+                }
+                toast("Backup saved")
+            } catch (e: Exception) {
+                toast("Couldn't save the backup: ${e.message}")
+            }
+        }
+    }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
+                }
+                importBackup(database, settings, text)
+                toast("Backup restored")
+            } catch (e: IllegalArgumentException) {
+                toast(e.message.orEmpty())
+            } catch (e: Exception) {
+                toast("Couldn't read the backup: ${e.message}")
+            }
+        }
+    }
     Box(modifier) {
         IconButton(onClick = { showMenu = true }) {
             Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
         }
         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+            DropdownMenuItem(
+                text = { Text("Back up") },
+                onClick = {
+                    showMenu = false
+                    backup.launch("novelreader-backup-${java.time.LocalDate.now()}.json")
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Restore from backup") },
+                onClick = {
+                    showMenu = false
+                    restore.launch(arrayOf("application/json", "application/octet-stream", "text/plain"))
+                },
+            )
             DropdownMenuItem(
                 text = { Text("Send feedback") },
                 onClick = {
