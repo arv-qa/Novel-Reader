@@ -68,7 +68,8 @@ import kotlinx.coroutines.launch
 /**
  * A chapter as plain text, with Previous and Next at the bottom, like the mockup's
  * Reader Mode, in the font, size and colours from [settings]. Opens at [startParagraph]
- * and reports the paragraph at the top as the reader scrolls.
+ * and reports the paragraph at the top as the reader scrolls. Read aloud saves its
+ * progress only with [saveProgress], which is off in incognito tabs.
  */
 @Composable
 fun ReaderScreen(
@@ -76,6 +77,7 @@ fun ReaderScreen(
     loading: Boolean,
     settings: Settings,
     startParagraph: Int,
+    saveProgress: Boolean,
     onProgress: (paragraph: Int, percent: Float) -> Unit,
     onBack: () -> Unit,
     onOpen: (url: String) -> Unit,
@@ -184,8 +186,8 @@ fun ReaderScreen(
                 IconButton(onClick = {
                     when {
                         speaking -> ReadAloud.pause(context)
-                        readingThis -> ReadAloud.play(context, chapter, ReadAloud.paragraph)
-                        else -> ReadAloud.play(context, chapter, listState.firstVisibleItemIndex - titleItems)
+                        readingThis -> ReadAloud.play(context, chapter, ReadAloud.paragraph, saveProgress)
+                        else -> ReadAloud.play(context, chapter, listState.firstVisibleItemIndex - titleItems, saveProgress)
                     }
                 }) {
                     Icon(

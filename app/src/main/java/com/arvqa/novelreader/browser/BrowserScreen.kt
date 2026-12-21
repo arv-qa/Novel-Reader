@@ -4,7 +4,10 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
+import android.view.ViewGroup
 import android.webkit.WebView
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -33,6 +36,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -85,28 +90,28 @@ import java.net.URLEncoder
  * area waits until [filterEngine] has loaded. The home screen puts the address bar in the
  * middle with the recent sites below it, over the page, which stays loaded underneath.
  * A site opens in the mode last chosen for it in the Browse Mode sheet.
+ * Each tab has its own WebView; the page area shows the selected tab's.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: Settings, modifier: Modifier = Modifier) {
     val progress = database.chapterProgress()
     var address by rememberSaveable { mutableStateOf("") }
-    var canGoBack by remember { mutableStateOf(false) }
-    var canGoForward by remember { mutableStateOf(false) }
-    var pageUrl by rememberSaveable { mutableStateOf("") }
+    val tabs = remember { Tabs(Tab()) }
+    // Read in composition only; callbacks read tabs.selected, which may have changed since.
+    val selectedTab = tabs.selected
+    val pageUrl = selectedTab.url
     var showLibrary by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+    var showTabs by remember { mutableStateOf(false) }
+    var linkMenu by remember { mutableStateOf<LinkMenu?>(null) }
+    val incognitoSupported = remember { Incognito.supported }
     var onHome by rememberSaveable { mutableStateOf(true) }
-    var webView by remember { mutableStateOf<WebView?>(null) }
-    var client by remember { mutableStateOf<CleanWebViewClient?>(null) }
-    var mode by rememberSaveable { mutableStateOf(BrowseMode.Normal) }
     var showModes by remember { mutableStateOf(false) }
     // Reader Mode is open while chapter is set; mode stays the web mode underneath it.
     var chapter by remember { mutableStateOf<Chapter?>(null) }
     var startParagraph by remember { mutableIntStateOf(0) }
     var loadingChapter by remember { mutableStateOf(false) }
-    var readAfterLoad by remember { mutableStateOf(false) }
-    var pageError by remember { mutableStateOf<PageError?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val recentSites = remember { RecentSites(context) }
@@ -115,16 +120,60 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
 
     /** Opens [url] from the app's own UI, which counts as a user navigation, in its site's web mode. */
     fun load(url: String) {
+        val tab = tabs.selected
         onHome = false
-        mode = settings.modeFor(url)
-        client?.filtering = mode == BrowseMode.Clean
-        client?.userNavigated()
-        webView?.loadUrl(url)
+        tab.mode = settings.modeFor(url)
+        tab.client?.filtering = tab.mode == BrowseMode.Clean
+        tab.client?.userNavigated()
+        tab.webView?.loadUrl(url)
     }
 
     fun leaveHome() {
         onHome = false
-        address = pageUrl
+        address = tabs.selected.url
+    }
+
+    /** Shows the selected tab's page, or the home screen for a new tab. */
+    fun showSelectedTab() {
+        val url = tabs.selected.url
+        onHome = url.isEmpty()
+        address = url
+        chapter = null
+        loadingChapter = false
+    }
+
+    fun selectTab(tab: Tab) {
+        tabs.select(tab)
+        showSelectedTab()
+    }
+
+    /** Opens [url], or the home screen when it is empty, in a new tab, and in Reader Mode when [read]. */
+    fun newTab(url: String = "", incognito: Boolean = false, inBackground: Boolean = false, read: Boolean = false) {
+        val tab = Tab(url, incognito).apply {
+            if (url.isNotEmpty()) mode = settings.modeFor(url)
+            readAfterLoad = read
+        }
+        tabs.open(tab, select = !inBackground)
+        if (!inBackground) showSelectedTab()
+    }
+
+    fun closeTab(tab: Tab) {
+        val wasSelected = tab === tabs.selected
+        // There is always a tab, so closing the last one leaves a new one.
+        if (tabs.all.size == 1) tabs.open(Tab(), select = true)
+        tabs.close(tab)
+        tab.webView?.let(::destroyWebView)
+        if (tab.incognito && tabs.all.none { it.incognito }) Incognito.clear()
+        if (wasSelected) showSelectedTab()
+    }
+
+    /** Destroys [tab]'s page to free its memory, keeping its Back and Forward list to reload it. */
+    fun unload(tab: Tab) {
+        val view = tab.webView ?: return
+        tab.savedState = Bundle().also { view.saveState(it) }
+        tab.webView = null
+        tab.client = null
+        destroyWebView(view)
     }
 
     /**
@@ -133,7 +182,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
      * script after loading, such as wtr-lab, a few more tries half a second apart.
      */
     fun openReader(retries: Int = 0) {
-        val view = webView ?: return
+        val view = tabs.selected.webView ?: return
         loadingChapter = true
         view.evaluateJavascript("document.documentElement.outerHTML") { json ->
             val url = view.url.orEmpty()
@@ -161,6 +210,76 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
         }
     }
 
+    /** Makes [tab]'s WebView and loads its page, from its saved Back and Forward list if it was unloaded. */
+    fun createWebView(tab: Tab, filterEngine: FilterEngine) {
+        tab.webView = WebView(context).apply {
+            if (tab.incognito) Incognito.use(this)
+            this.settings.javaScriptEnabled = true
+            this.settings.domStorageEnabled = true
+            this.settings.setSupportMultipleWindows(true)
+            // Some sites refuse in-app browsers, so the app looks like Chrome.
+            this.settings.userAgentString = chromeUserAgent(this.settings.userAgentString)
+            val pageClient = CleanWebViewClient(filterEngine) { url, back ->
+                if (tab === tabs.selected && !onHome) address = url
+                tab.url = url
+                if (!tab.incognito) recentSites.visited(url)
+                tab.canGoBack = back
+                tab.canGoForward = this.canGoForward()
+            }
+            pageClient.filtering = tab.mode == BrowseMode.Clean
+            pageClient.onPageFinished = {
+                tab.title = title
+                val reading = tab.readAfterLoad || (tab === tabs.selected && chapter != null)
+                if (settings.historyEnabled && !tab.incognito && tab.url.startsWith("http")) {
+                    val entry = HistoryEntry(
+                        url = tab.url,
+                        title = title,
+                        visitedAt = System.currentTimeMillis(),
+                        mode = (if (reading) BrowseMode.Reader else tab.mode).name,
+                    )
+                    scope.launch { database.history().record(entry) }
+                }
+                if (tab.readAfterLoad) {
+                    tab.readAfterLoad = false
+                    if (tab === tabs.selected) openReader(retries = LOAD_RETRIES)
+                }
+            }
+            pageClient.onPageError = { tab.pageError = it }
+            webViewClient = pageClient
+            webChromeClient = PopupChromeClient { pageClient.filtering }.apply {
+                if (!tab.incognito) onIcon = recentSites::saveIcon
+            }
+            installCosmeticFilter(this, filterEngine) { pageClient.filtering }
+            setOnLongClickListener {
+                val hit = hitTestResult
+                if (hit.type != WebView.HitTestResult.SRC_ANCHOR_TYPE || hit.extra == null) return@setOnLongClickListener false
+                linkMenu = LinkMenu(hit.extra!!, fromPage = true)
+                true
+            }
+            tab.client = pageClient
+            val saved = tab.savedState
+            tab.savedState = null
+            if (saved != null) {
+                restoreState(saved)
+            } else if (tab.url.isNotEmpty()) {
+                pageClient.userNavigated()
+                loadUrl(tab.url)
+            }
+        }
+    }
+
+    // Only the selected tab's page runs. The others pause, and all but the most recently
+    // shown are unloaded, to keep memory low on the reference phones.
+    LaunchedEffect(filterEngine, selectedTab) {
+        val engine = filterEngine ?: return@LaunchedEffect
+        if (selectedTab.webView == null) createWebView(selectedTab, engine)
+        tabs.recent.forEach { if (it === selectedTab) it.webView?.onResume() else it.webView?.onPause() }
+        tabs.recent.filter { it.webView != null }.drop(MAX_LIVE_TABS).forEach(::unload)
+    }
+    DisposableEffect(Unit) {
+        onDispose { tabs.all.forEach { tab -> tab.webView?.let(::destroyWebView) } }
+    }
+
     BoxWithConstraints(modifier) {
         val topGap by animateDpAsState(if (onHome) maxHeight * 0.3f else 0.dp)
         Column {
@@ -177,18 +296,32 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                 TextField(
                     value = address,
                     onValueChange = { address = it },
-                    placeholder = { Text("Search or type a web address") },
+                    placeholder = { Text(if (selectedTab.incognito) "Incognito: search or type a web address" else "Search or type a web address") },
                     singleLine = true,
                     shape = RoundedCornerShape(50),
-                    colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
+                    colors = if (selectedTab.incognito) {
+                        TextFieldDefaults.colors(
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent,
+                            focusedContainerColor = INCOGNITO_BAR,
+                            unfocusedContainerColor = INCOGNITO_BAR,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedPlaceholderColor = Color.LightGray,
+                            unfocusedPlaceholderColor = Color.LightGray,
+                        )
+                    } else {
+                        TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent)
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { load(toUrl(address, settings.searchEngine)) }),
                     modifier = Modifier.weight(1f).padding(horizontal = if (onHome) 12.dp else 0.dp, vertical = 8.dp),
                 )
                 if (!onHome) {
-                    IconButton(onClick = { webView?.reload() }) {
+                    IconButton(onClick = { selectedTab.webView?.reload() }) {
                         Icon(painterResource(R.drawable.ic_refresh), contentDescription = "Refresh")
                     }
+                    TabsButton(tabs.all.size, onClick = { showTabs = true })
                 }
             }
             if (!onHome) {
@@ -197,7 +330,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BrowseModeChip(mode, onClick = { showModes = true })
+                    BrowseModeChip(selectedTab.mode, onClick = { showModes = true })
                     MoreMenu(pageUrl, database, settings, onAbout = { showAbout = true })
                 }
             }
@@ -207,61 +340,31 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                 if (filterEngine == null) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 } else {
+                    // Holds the selected tab's WebView; the others wait outside the view tree.
                     AndroidView(
-                        factory = { context ->
-                            WebView(context).apply {
-                                this.settings.javaScriptEnabled = true
-                                this.settings.domStorageEnabled = true
-                                this.settings.setSupportMultipleWindows(true)
-                                // Some sites refuse in-app browsers, so the app looks like Chrome.
-                                this.settings.userAgentString = chromeUserAgent(this.settings.userAgentString)
-                                val pageClient = CleanWebViewClient(filterEngine) { url, back ->
-                                    if (!onHome) address = url
-                                    pageUrl = url
-                                    recentSites.visited(url)
-                                    canGoBack = back
-                                    canGoForward = this.canGoForward()
+                        factory = ::FrameLayout,
+                        update = { frame ->
+                            val view = selectedTab.webView
+                            if (frame.getChildAt(0) !== view) {
+                                frame.removeAllViews()
+                                if (view != null) {
+                                    (view.parent as? ViewGroup)?.removeView(view)
+                                    frame.addView(view)
                                 }
-                                pageClient.filtering = mode == BrowseMode.Clean
-                                pageClient.onPageFinished = {
-                                    val reading = readAfterLoad || chapter != null
-                                    if (settings.historyEnabled && pageUrl.startsWith("http")) {
-                                        val entry = HistoryEntry(
-                                            url = pageUrl,
-                                            title = title,
-                                            visitedAt = System.currentTimeMillis(),
-                                            mode = (if (reading) BrowseMode.Reader else mode).name,
-                                        )
-                                        scope.launch { database.history().record(entry) }
-                                    }
-                                    if (readAfterLoad) {
-                                        readAfterLoad = false
-                                        openReader(retries = LOAD_RETRIES)
-                                    }
-                                }
-                                pageClient.onPageError = { pageError = it }
-                                webViewClient = pageClient
-                                webChromeClient = PopupChromeClient { pageClient.filtering }.apply {
-                                    onIcon = recentSites::saveIcon
-                                }
-                                installCosmeticFilter(this, filterEngine) { pageClient.filtering }
-                                client = pageClient
-                                webView = this
                             }
                         },
-                        onRelease = { it.destroy() },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
-                pageError?.let { error ->
+                selectedTab.pageError?.let { error ->
                     ErrorPage(
                         error = error,
-                        canGoBack = canGoBack,
+                        canGoBack = selectedTab.canGoBack,
                         onRetry = { load(error.url) },
-                        onBack = { webView?.goBack() },
+                        onBack = { selectedTab.webView?.goBack() },
                         onOpen = ::load,
                         onSearch = { load(settings.searchEngine.searchUrl + URLEncoder.encode(it, "UTF-8")) },
-                        onShowSitePage = { pageError = null },
+                        onShowSitePage = { selectedTab.pageError = null },
                     )
                 }
                 if (onHome) {
@@ -273,18 +376,18 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
             }
             // On the home screen, Back returns to the page and the page's own controls are off.
             BottomBar(
-                canGoBack = if (onHome) pageUrl.isNotEmpty() else canGoBack,
-                canGoForward = canGoForward && !onHome,
+                canGoBack = if (onHome) pageUrl.isNotEmpty() else selectedTab.canGoBack,
+                canGoForward = selectedTab.canGoForward && !onHome,
                 canBookmark = !onHome,
                 bookmarked = bookmarked && !onHome,
-                onBack = { if (onHome) leaveHome() else webView?.goBack() },
-                onForward = { webView?.goForward() },
+                onBack = { if (onHome) leaveHome() else selectedTab.webView?.goBack() },
+                onForward = { selectedTab.webView?.goForward() },
                 onBookmark = {
                     scope.launch {
                         if (bookmarked) {
                             database.bookmarks().delete(pageKey)
                         } else if (pageUrl.isNotEmpty()) {
-                            database.bookmarks().save(Bookmark(pageKey, pageUrl, webView?.title, System.currentTimeMillis()))
+                            database.bookmarks().save(Bookmark(pageKey, pageUrl, selectedTab.webView?.title, System.currentTimeMillis()))
                         }
                     }
                 },
@@ -297,7 +400,10 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
             if (bannerHeight >= 80.dp) {
                 HomeBanner(Modifier.align(Alignment.TopCenter).padding(start = 16.dp, end = 16.dp, top = 52.dp).fillMaxWidth().height(bannerHeight))
             }
-            MoreMenu(pageUrl, database, settings, onAbout = { showAbout = true }, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
+            Row(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+                TabsButton(tabs.all.size, onClick = { showTabs = true })
+                MoreMenu(pageUrl, database, settings, onAbout = { showAbout = true })
+            }
         }
         chapter?.let { current ->
             ReaderScreen(
@@ -305,24 +411,27 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                 loading = loadingChapter,
                 settings = settings,
                 startParagraph = startParagraph,
+                saveProgress = !selectedTab.incognito,
                 onProgress = { paragraph, percent ->
-                    scope.launch {
-                        progress.save(
-                            ChapterProgress(
-                                chapterUrl = normalizeUrl(current.url),
-                                siteDomain = Uri.parse(current.url).host.orEmpty(),
-                                novelTitle = current.novelTitle,
-                                chapterTitle = current.chapterTitle,
-                                paragraphIndex = paragraph,
-                                percent = percent,
-                                updatedAt = System.currentTimeMillis(),
-                            ),
-                        )
+                    if (!tabs.selected.incognito) {
+                        scope.launch {
+                            progress.save(
+                                ChapterProgress(
+                                    chapterUrl = normalizeUrl(current.url),
+                                    siteDomain = Uri.parse(current.url).host.orEmpty(),
+                                    novelTitle = current.novelTitle,
+                                    chapterTitle = current.chapterTitle,
+                                    paragraphIndex = paragraph,
+                                    percent = percent,
+                                    updatedAt = System.currentTimeMillis(),
+                                ),
+                            )
+                        }
                     }
                 },
                 onBack = { chapter = null },
                 onOpen = { url ->
-                    readAfterLoad = true
+                    tabs.selected.readAfterLoad = true
                     loadingChapter = true
                     load(url)
                 },
@@ -334,42 +443,82 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                 settings = settings,
                 onContinue = { url ->
                     showLibrary = false
-                    readAfterLoad = true
+                    tabs.selected.readAfterLoad = true
                     load(url)
                 },
                 onOpen = { url ->
                     showLibrary = false
                     load(url)
                 },
+                onMore = { url, read -> linkMenu = LinkMenu(url, fromPage = false, read = read) },
                 onBack = { showLibrary = false },
             )
         }
         if (showAbout) {
             AboutScreen(onBack = { showAbout = false })
         }
+        if (showTabs) {
+            TabsScreen(
+                tabs = tabs.all,
+                selected = selectedTab,
+                incognitoSupported = incognitoSupported,
+                onSelect = { tab ->
+                    showTabs = false
+                    selectTab(tab)
+                },
+                onClose = ::closeTab,
+                onNewTab = { incognito ->
+                    showTabs = false
+                    newTab(incognito = incognito)
+                },
+                onBack = { showTabs = false },
+            )
+        }
     }
     if (showModes) {
         BrowseModeSheet(
-            current = mode,
+            current = selectedTab.mode,
             onSelect = { selected ->
                 showModes = false
-                settings.rememberMode(pageUrl, selected)
+                val tab = tabs.selected
+                // An incognito tab leaves no trace, so its choice is not kept for the site.
+                if (!tab.incognito) settings.rememberMode(tab.url, selected)
                 if (selected == BrowseMode.Reader) {
                     openReader()
-                } else if (selected != mode) {
-                    mode = selected
-                    client?.filtering = selected == BrowseMode.Clean
-                    webView?.reload()
+                } else if (selected != tab.mode) {
+                    tab.mode = selected
+                    tab.client?.filtering = selected == BrowseMode.Clean
+                    tab.webView?.reload()
                 }
             },
             onDismiss = { showModes = false },
         )
     }
-    BackHandler(enabled = canGoBack) { webView?.goBack() }
+    linkMenu?.let { menu ->
+        LinkSheet(
+            menu.url,
+            // A page in an incognito tab opens its links in incognito tabs, so they leave no trace either.
+            privateOnly = menu.fromPage && selectedTab.incognito,
+            canOpenInBackground = menu.fromPage,
+            incognitoSupported = incognitoSupported,
+            onOpen = { target ->
+                linkMenu = null
+                showLibrary = false
+                val incognito = target == LinkTarget.Incognito || (menu.fromPage && tabs.selected.incognito)
+                newTab(menu.url, incognito = incognito, inBackground = target == LinkTarget.Background, read = menu.read)
+                if (target == LinkTarget.Background) Toast.makeText(context, "Opened in a background tab", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { linkMenu = null },
+        )
+    }
+    BackHandler(enabled = selectedTab.canGoBack) { tabs.selected.webView?.goBack() }
     BackHandler(enabled = onHome && pageUrl.isNotEmpty()) { leaveHome() }
+    // Back on a new tab's home screen closes it and returns to the tab shown before.
+    BackHandler(enabled = onHome && pageUrl.isEmpty() && tabs.all.size > 1) { closeTab(tabs.selected) }
     BackHandler(enabled = chapter != null) { chapter = null }
     BackHandler(enabled = showLibrary) { showLibrary = false }
     BackHandler(enabled = showAbout) { showAbout = false }
+    BackHandler(enabled = showTabs) { showTabs = false }
 }
 
 /** Back up, Restore, Search engine, Send feedback and About, behind the three-dot button. */
@@ -504,6 +653,20 @@ internal fun toUrl(address: String, engine: SearchEngine): String {
     val looksLikeAddress = trimmed.none { it.isWhitespace() } && host.contains('.') && !host.startsWith('.') && !host.endsWith('.')
     return if (looksLikeAddress) "https://$trimmed" else engine.searchUrl + URLEncoder.encode(trimmed, "UTF-8")
 }
+
+/** Removes [view] from the screen and frees it. */
+private fun destroyWebView(view: WebView) {
+    (view.parent as? ViewGroup)?.removeView(view)
+    view.destroy()
+}
+
+/**
+ * Tabs whose pages stay loaded: the one shown and the two shown before it. The rest are
+ * unloaded and reload when shown, so many tabs don't use up memory on the reference phones.
+ */
+private const val MAX_LIVE_TABS = 3
+
+private val INCOGNITO_BAR = Color(0xFF3C4043)
 
 /** Up to 4 seconds of retries after a page load, for chapter text rendered by script. */
 private const val LOAD_RETRIES = 8

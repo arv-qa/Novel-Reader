@@ -44,9 +44,14 @@ object ReadAloud {
     var playing by mutableStateOf(false)
         internal set
 
+    /** Whether each paragraph read is saved as reading progress; not for incognito tabs. */
+    internal var saveProgress = true
+        private set
+
     /** Reads [chapter] aloud from block [from], with the screen on or off. */
-    fun play(context: Context, chapter: Chapter, from: Int) {
+    fun play(context: Context, chapter: Chapter, from: Int, saveProgress: Boolean) {
         this.chapter = chapter
+        this.saveProgress = saveProgress
         paragraph = from.coerceIn(0, (chapter.blocks.size - 1).coerceAtLeast(0))
         playing = true
         context.startForegroundService(Intent(context, ReadAloudService::class.java))
@@ -144,6 +149,7 @@ class ReadAloudService : Service() {
     private fun started(index: Int) {
         val chapter = ReadAloud.chapter ?: return
         ReadAloud.paragraph = index
+        if (!ReadAloud.saveProgress) return
         val progress = ChapterProgress(
             chapterUrl = normalizeUrl(chapter.url),
             siteDomain = Uri.parse(chapter.url).host.orEmpty(),
