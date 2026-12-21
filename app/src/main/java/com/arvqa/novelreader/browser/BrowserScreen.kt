@@ -343,7 +343,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
             }
             val findView = selectedTab.webView
             if (!onHome && finding && findView != null) {
-                FindBar(findView, onClose = { finding = false })
+                WebFindBar(findView, onClose = { finding = false })
             } else if (!onHome) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp),

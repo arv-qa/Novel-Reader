@@ -31,16 +31,15 @@ import androidx.compose.ui.unit.dp
 import com.arvqa.novelreader.R
 
 /**
- * Find in page: highlights every match of the typed text in [webView], shows which match
- * is selected and how many there are, and steps through them with the up and down buttons.
- * The highlights go when the bar closes.
+ * Find in page on a web page: highlights every match of the typed text in [webView], shows
+ * which match is selected and how many there are, and steps through them. The highlights
+ * go when the bar closes.
  */
 @Composable
-fun FindBar(webView: WebView, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun WebFindBar(webView: WebView, onClose: () -> Unit, modifier: Modifier = Modifier) {
     var query by remember { mutableStateOf("") }
     var current by remember { mutableIntStateOf(0) }
     var total by remember { mutableIntStateOf(0) }
-    val focus = remember { FocusRequester() }
 
     DisposableEffect(webView) {
         webView.setFindListener { active, matches, done ->
@@ -54,35 +53,61 @@ fun FindBar(webView: WebView, onClose: () -> Unit, modifier: Modifier = Modifier
             webView.clearMatches()
         }
     }
+
+    FindBar(
+        query = query,
+        onQueryChange = {
+            query = it
+            if (it.isEmpty()) {
+                webView.clearMatches()
+                current = 0
+                total = 0
+            } else {
+                webView.findAllAsync(it)
+            }
+        },
+        current = current,
+        total = total,
+        onPrevious = { webView.findNext(false) },
+        onNext = { webView.findNext(true) },
+        onClose = onClose,
+        modifier = modifier,
+    )
+}
+
+/** The find box, with the match count, previous and next match buttons and a close button. */
+@Composable
+fun FindBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    current: Int,
+    total: Int,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
     Row(modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         TextField(
             value = query,
-            onValueChange = {
-                query = it
-                if (it.isEmpty()) {
-                    webView.clearMatches()
-                    current = 0
-                    total = 0
-                } else {
-                    webView.findAllAsync(it)
-                }
-            },
+            onValueChange = onQueryChange,
             placeholder = { Text("Find in page") },
             suffix = { if (query.isNotEmpty()) Text("$current/$total") },
             singleLine = true,
             shape = RoundedCornerShape(50),
             colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { webView.findNext(true) }),
+            keyboardActions = KeyboardActions(onSearch = { if (total > 0) onNext() }),
             modifier = Modifier.weight(1f).padding(vertical = 8.dp).focusRequester(focus),
         )
         // The chevrons point left and right, so turn them to point up and down.
-        IconButton(onClick = { webView.findNext(false) }, enabled = total > 0) {
+        IconButton(onClick = onPrevious, enabled = total > 0) {
             Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = "Previous match", Modifier.rotate(90f))
         }
-        IconButton(onClick = { webView.findNext(true) }, enabled = total > 0) {
+        IconButton(onClick = onNext, enabled = total > 0) {
             Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = "Next match", Modifier.rotate(90f))
         }
         IconButton(onClick = onClose) {

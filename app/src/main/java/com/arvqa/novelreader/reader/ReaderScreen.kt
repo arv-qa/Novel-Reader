@@ -1,5 +1,6 @@
 package com.arvqa.novelreader.reader
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -28,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.arvqa.novelreader.R
+import com.arvqa.novelreader.browser.FindBar
 import com.arvqa.novelreader.extract.Chapter
 import com.arvqa.novelreader.extract.ReaderBlock
 import com.arvqa.novelreader.settings.Settings
@@ -107,6 +110,18 @@ fun ReaderScreen(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     var showTextSettings by remember { mutableStateOf(false) }
+
+    // Find in chapter: every match is shaded, and the current one is scrolled into view.
+    var finding by remember { mutableStateOf(false) }
+    var findQuery by remember { mutableStateOf("") }
+    var findIndex by remember { mutableIntStateOf(0) }
+    val matches = remember(chapter, findQuery) { findMatches(chapter.blocks.map(::textOf), findQuery) }
+    val currentMatch = matches.getOrNull(findIndex)
+    LaunchedEffect(chapter.url) { findIndex = 0 }
+    LaunchedEffect(currentMatch) {
+        val item = titleItems + (currentMatch ?: return@LaunchedEffect).block
+        if (listState.layoutInfo.visibleItemsInfo.none { it.index == item }) listState.animateScrollToItem(item)
+    }
 
     // Read through State, so the long-lived scroll and key handlers see the latest values.
     val nextUrl by rememberUpdatedState(chapter.nextUrl.takeIf { settings.autoContinue && !loading })
@@ -158,6 +173,14 @@ fun ReaderScreen(
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
+    /** Closes the find bar and gives focus back to the page, for the volume keys. */
+    fun closeFind() {
+        finding = false
+        findQuery = ""
+        focus.requestFocus()
+    }
+    BackHandler(enabled = finding, onBack = ::closeFind)
+
     Surface(
         color = theme.paper,
         contentColor = theme.ink,
@@ -178,25 +201,43 @@ fun ReaderScreen(
             .focusable(),
     ) {
         Column {
-            Row(Modifier.fillMaxWidth().padding(4.dp)) {
-                IconButton(onClick = onBack) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back to the web page")
-                }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = {
-                    when {
-                        speaking -> ReadAloud.pause(context)
-                        readingThis -> ReadAloud.play(context, chapter, ReadAloud.paragraph, saveProgress)
-                        else -> ReadAloud.play(context, chapter, listState.firstVisibleItemIndex - titleItems, saveProgress)
+            if (finding) {
+                FindBar(
+                    query = findQuery,
+                    onQueryChange = {
+                        findQuery = it
+                        findIndex = 0
+                    },
+                    current = if (currentMatch == null) 0 else findIndex + 1,
+                    total = matches.size,
+                    onPrevious = { findIndex = (findIndex - 1 + matches.size) % matches.size },
+                    onNext = { findIndex = (findIndex + 1) % matches.size },
+                    onClose = ::closeFind,
+                )
+            } else {
+                Row(Modifier.fillMaxWidth().padding(4.dp)) {
+                    IconButton(onClick = onBack) {
+                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back to the web page")
                     }
-                }) {
-                    Icon(
-                        painterResource(if (speaking) R.drawable.ic_pause else R.drawable.ic_play_arrow),
-                        contentDescription = if (speaking) "Pause reading aloud" else "Read aloud",
-                    )
-                }
-                IconButton(onClick = { showTextSettings = true }) {
-                    Text("Aa", fontSize = 18.sp)
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = { finding = true }) {
+                        Icon(painterResource(R.drawable.ic_search), contentDescription = "Find in chapter")
+                    }
+                    IconButton(onClick = {
+                        when {
+                            speaking -> ReadAloud.pause(context)
+                            readingThis -> ReadAloud.play(context, chapter, ReadAloud.paragraph, saveProgress)
+                            else -> ReadAloud.play(context, chapter, listState.firstVisibleItemIndex - titleItems, saveProgress)
+                        }
+                    }) {
+                        Icon(
+                            painterResource(if (speaking) R.drawable.ic_pause else R.drawable.ic_play_arrow),
+                            contentDescription = if (speaking) "Pause reading aloud" else "Read aloud",
+                        )
+                    }
+                    IconButton(onClick = { showTextSettings = true }) {
+                        Text("Aa", fontSize = 18.sp)
+                    }
                 }
             }
             HorizontalDivider(color = theme.muted)
@@ -243,16 +284,25 @@ fun ReaderScreen(
                 }
                 itemsIndexed(chapter.blocks) { index, block ->
                     val shade = if (readingThis && index == ReadAloud.paragraph) Modifier.background(theme.muted) else Modifier
+                    val text = highlightMatches(
+                        textOf(block),
+                        index,
+                        matches,
+                        findQuery.length,
+                        currentMatch,
+                        theme.accent.copy(alpha = 0.3f),
+                        theme.accent.copy(alpha = 0.7f),
+                    )
                     when (block) {
                         is ReaderBlock.Paragraph -> Text(
-                            block.text,
+                            text,
                             fontFamily = font,
                             fontSize = fontSize.sp,
                             lineHeight = settings.lineSpacing.em,
                             modifier = shade.padding(bottom = 14.dp),
                         )
                         is ReaderBlock.Heading -> Text(
-                            block.text,
+                            text,
                             fontFamily = font,
                             fontWeight = FontWeight.Bold,
                             fontSize = (fontSize * 7 / 6).sp,
