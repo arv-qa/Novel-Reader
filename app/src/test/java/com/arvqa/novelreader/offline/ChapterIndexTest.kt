@@ -176,4 +176,27 @@ class ChapterIndexTest {
         assertEquals(10, page.chapters.size)
         assertEquals(0, page.inferred)
     }
+
+    // Like webnovel's phone site: the novel's page has a Read button and a link to the table of contents.
+    @Test
+    fun aNovelPageWithoutAListFollowsItsTableOfContentsLink() {
+        site.put(
+            index,
+            "<html><body><h1>The Lantern Archive</h1><a href='/lantern/31208015751346911'>read now</a>" +
+                "<a href='/lantern/catalog'>Table of Contents1432 Chapters Updated</a></body></html>",
+        )
+        site.put("$index/catalog", indexHtml(1..40, "<a href='/lantern/catalog'>Table of Contents</a>"))
+        val found = discover(index, site.load)
+        assertEquals((1..40).map(::chapterUrl), found.chapters.map { it.url })
+        assertEquals(2, found.pages)
+        assertEquals(0, found.inferred)
+        assertNull(found.stop)
+    }
+
+    @Test
+    fun aTableOfContentsLinkIsPreferredToWorkingTheChaptersOut() {
+        val html = "<html><body><a href='/lantern/chapter-1'>Start Reading</a><span>Chapters</span><span>598</span>" +
+            "<a href='/lantern/chapters'>See all</a></body></html>"
+        assertEquals("$index/chapters", ChapterIndex.read(html, index).nextPage)
+    }
 }

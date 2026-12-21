@@ -97,6 +97,8 @@ private val CHAPTER_ADDRESS = Regex("chapter|episode", RegexOption.IGNORE_CASE)
 // "897 chapters" or "Chapters: 598", with or without the space: page text often runs labels and numbers together.
 private val CHAPTER_COUNT = Regex("(\\d[\\d,]*)\\s*chapters|chapters\\s*[:：]?\\s*(\\d[\\d,]*)", RegexOption.IGNORE_CASE)
 private const val MAX_INFERRED = 10_000
+private val CONTENTS_TEXT = Regex("table of contents|chapter list|all chapters|目录|目錄|目次", RegexOption.IGNORE_CASE)
+private val CONTENTS_ADDRESS = Regex("/(catalog|toc|chapters)/?$", RegexOption.IGNORE_CASE)
 
 object ChapterIndex {
 
@@ -109,12 +111,16 @@ object ChapterIndex {
      *
      * Some sites show only the first chapters, or just a Start reading button, and draw
      * the rest with script. When the page has no next page, [numbered] fills in the rest.
+     * Others keep the list on a page of its own, which is given as the next page.
      */
     fun read(html: String, url: String): IndexPage {
         val doc = Jsoup.parse(html, url)
-        val page = listed(doc, normalizeUrl(url))
+        val here = normalizeUrl(url)
+        val page = listed(doc, here)
         if (page.nextPage != null) return page
-        val all = numbered(doc, normalizeUrl(url), page.chapters) ?: return page
+        // A novel's page with no list of its own often links to one, which is read as its next page.
+        if (page.chapters.isEmpty()) contentsLink(doc, here)?.let { return IndexPage(emptyList(), it, 0, 0) }
+        val all = numbered(doc, here, page.chapters) ?: return page
         return IndexPage(all, null, page.duplicates, page.invalid, inferred = all.size - page.chapters.size)
     }
 
@@ -142,6 +148,14 @@ object ChapterIndex {
             .firstOrNull { it > known.size && it <= MAX_INFERRED } ?: return null
         return (1..count).map { n -> ChapterLink("$stem$n$end", titles[n]?.ifEmpty { null } ?: "Chapter $n") }
     }
+
+    /** The link to the novel's table of contents on a page of its own, by what the link says or where it leads. */
+    private fun contentsLink(doc: Document, here: String): String? =
+        doc.select("a[href]").filter { it.absUrl("href").startsWith("http") }
+            .map { it.text() to normalizeUrl(it.absUrl("href")) }
+            .firstOrNull { (text, url) ->
+                hostOf(url) == hostOf(here) && url != here && (CONTENTS_TEXT.containsMatchIn(text) || CONTENTS_ADDRESS.containsMatchIn(url))
+            }?.second
 
     private fun listed(doc: Document, here: String): IndexPage {
         val links = doc.select("a[href]").mapNotNull { a ->
