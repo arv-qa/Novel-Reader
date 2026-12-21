@@ -33,6 +33,13 @@ class RecentSites(context: Context) {
         prefs.edit().putString(KEY, next.joinToString("\n")).apply()
     }
 
+    /** Takes [url]'s site off the list and deletes its icon. */
+    fun remove(url: String) {
+        siteKey(url)?.let { File(iconDir, "$it.png").delete() }
+        urls = urls - url
+        prefs.edit().putString(KEY, urls.joinToString("\n")).apply()
+    }
+
     fun saveIcon(url: String, icon: Bitmap) {
         val key = siteKey(url) ?: return
         if (urls.none { siteKey(it) == key }) return
