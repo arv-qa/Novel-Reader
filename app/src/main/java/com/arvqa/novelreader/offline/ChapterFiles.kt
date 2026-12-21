@@ -12,9 +12,6 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
-const val ERROR_MISSING_FILE = "missing_file"
-const val ERROR_CORRUPTED = "corrupted"
-
 private const val TEMP = ".tmp"
 private const val QUARANTINE_DAYS = 7
 
@@ -59,14 +56,14 @@ class ChapterFiles(private val dir: File, private val dao: OfflineDao) {
         val row = dao.chapter(normalizeUrl(url))?.takeIf { it.state == ChapterState.Verified } ?: return null
         val file = file(row.url)
         if (!file.exists()) {
-            fail(row, ERROR_MISSING_FILE)
+            fail(row, ChapterError.MissingFile)
             return null
         }
         val bytes = file.readBytes()
         val chapter = decodeChapter(String(bytes))?.first
         if (sha256(bytes) != row.sha256 || chapter == null) {
             quarantine(file, now)
-            fail(row, ERROR_CORRUPTED)
+            fail(row, ChapterError.Corrupted)
             return null
         }
         return chapter
@@ -91,7 +88,7 @@ class ChapterFiles(private val dir: File, private val dao: OfflineDao) {
                         if (file.exists()) quarantine(file, now)
                         dao.updateChapter(row.copy(state = ChapterState.Pending))
                     }
-                ChapterState.Verified -> if (!file.exists()) fail(row, ERROR_MISSING_FILE)
+                ChapterState.Verified -> if (!file.exists()) fail(row, ChapterError.MissingFile)
                 else -> if (file.exists()) quarantine(file, now)
             }
         }
@@ -100,6 +97,9 @@ class ChapterFiles(private val dir: File, private val dao: OfflineDao) {
         val expired = now - QUARANTINE_DAYS * 24 * 60 * 60 * 1000L
         quarantine.listFiles().orEmpty().filter { it.lastModified() < expired }.forEach { it.delete() }
     }
+
+    /** Deletes the saved text of the chapters at [urls], whose rows are gone. */
+    fun delete(urls: List<String>) = urls.forEach { file(it).delete() }
 
     /** Marks [row] Verified from [file] when the file is this chapter's whole saved text. */
     private fun adopt(row: OfflineChapter, file: File, now: Long): Boolean {
@@ -119,8 +119,8 @@ class ChapterFiles(private val dir: File, private val dao: OfflineDao) {
         return verified
     }
 
-    private fun fail(row: OfflineChapter, error: String) =
-        dao.updateChapter(row.copy(state = ChapterState.Failed, error = error, sha256 = null, bytes = null, verifiedAt = null))
+    private fun fail(row: OfflineChapter, error: ChapterError) =
+        dao.updateChapter(row.copy(state = ChapterState.Failed, error = error.name, sha256 = null, bytes = null, verifiedAt = null))
 
     private fun quarantine(file: File, now: Long) {
         quarantine.mkdirs()

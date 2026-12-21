@@ -9,6 +9,7 @@ import com.arvqa.novelreader.adblock.AdblockRustEngine
 import com.arvqa.novelreader.adblock.FilterEngine
 import com.arvqa.novelreader.data.AppDatabase
 import com.arvqa.novelreader.feedback.SessionLog
+import com.arvqa.novelreader.offline.Downloads
 import com.arvqa.novelreader.settings.Settings
 import com.arvqa.novelreader.update.UpdateWorker
 import java.io.File
@@ -22,6 +23,8 @@ class NovelReaderApp : Application() {
     val database by lazy { Room.databaseBuilder(this, AppDatabase::class.java, "novelreader.db").build() }
 
     val settings by lazy { Settings(this) }
+
+    val downloads by lazy { Downloads(this) }
 
     override fun onCreate() {
         super.onCreate()

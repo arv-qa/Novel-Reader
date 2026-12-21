@@ -28,10 +28,12 @@ class MainActivity : ComponentActivity() {
             registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
                 .launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+        // Here, not when the app's process starts, because only an app on screen may start a download.
+        app.downloads.resumeOnOpen()
         setContent {
             MaterialTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
-                    BrowserScreen(app.filterEngine, app.database, app.settings, Modifier.padding(padding))
+                    BrowserScreen(app.filterEngine, app.database, app.settings, app.downloads, Modifier.padding(padding))
                 }
                 WhatsNewDialog()
             }
