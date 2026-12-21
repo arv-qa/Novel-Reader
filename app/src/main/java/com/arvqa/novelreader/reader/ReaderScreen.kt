@@ -1,5 +1,6 @@
 package com.arvqa.novelreader.reader
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -14,7 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -47,6 +48,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
@@ -139,6 +141,18 @@ fun ReaderScreen(
         }
     }
 
+    // Read aloud: the paragraph being read is shaded and kept on screen.
+    val context = LocalContext.current
+    val readingThis = ReadAloud.chapter?.url == chapter.url
+    val speaking = readingThis && ReadAloud.playing
+    LaunchedEffect(listState, speaking) {
+        if (!speaking) return@LaunchedEffect
+        snapshotFlow { ReadAloud.paragraph }.collectLatest { paragraph ->
+            val item = titleItems + paragraph
+            if (listState.layoutInfo.visibleItemsInfo.none { it.index == item }) listState.animateScrollToItem(item)
+        }
+    }
+
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
@@ -167,6 +181,18 @@ fun ReaderScreen(
                     Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back to the web page")
                 }
                 Spacer(Modifier.weight(1f))
+                IconButton(onClick = {
+                    when {
+                        speaking -> ReadAloud.pause(context)
+                        readingThis -> ReadAloud.play(context, chapter, ReadAloud.paragraph)
+                        else -> ReadAloud.play(context, chapter, listState.firstVisibleItemIndex - titleItems)
+                    }
+                }) {
+                    Icon(
+                        painterResource(if (speaking) R.drawable.ic_pause else R.drawable.ic_play_arrow),
+                        contentDescription = if (speaking) "Pause reading aloud" else "Read aloud",
+                    )
+                }
                 IconButton(onClick = { showTextSettings = true }) {
                     Text("Aa", fontSize = 18.sp)
                 }
@@ -213,21 +239,22 @@ fun ReaderScreen(
                         )
                     }
                 }
-                items(chapter.blocks) { block ->
+                itemsIndexed(chapter.blocks) { index, block ->
+                    val shade = if (readingThis && index == ReadAloud.paragraph) Modifier.background(theme.muted) else Modifier
                     when (block) {
                         is ReaderBlock.Paragraph -> Text(
                             block.text,
                             fontFamily = font,
                             fontSize = fontSize.sp,
                             lineHeight = settings.lineSpacing.em,
-                            modifier = Modifier.padding(bottom = 14.dp),
+                            modifier = shade.padding(bottom = 14.dp),
                         )
                         is ReaderBlock.Heading -> Text(
                             block.text,
                             fontFamily = font,
                             fontWeight = FontWeight.Bold,
                             fontSize = (fontSize * 7 / 6).sp,
-                            modifier = Modifier.padding(vertical = 8.dp),
+                            modifier = shade.padding(vertical = 8.dp),
                         )
                     }
                 }
