@@ -16,9 +16,12 @@ import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 @Database(
-    entities = [ChapterProgress::class, Bookmark::class, HistoryEntry::class, Highlight::class, NovelStatus::class],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    entities = [
+        ChapterProgress::class, Bookmark::class, HistoryEntry::class, Highlight::class, NovelStatus::class,
+        OfflineNovel::class, OfflineChapter::class,
+    ],
+    version = 4,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun chapterProgress(): ChapterProgressDao
@@ -26,6 +29,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun history(): HistoryDao
     abstract fun highlights(): HighlightDao
     abstract fun novelStatuses(): NovelStatusDao
+    abstract fun offline(): OfflineDao
 }
 
 /**
