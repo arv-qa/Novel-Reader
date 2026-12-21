@@ -65,6 +65,7 @@ import com.arvqa.novelreader.home.RecentSiteIcons
 import com.arvqa.novelreader.home.RecentSites
 import com.arvqa.novelreader.library.LibraryScreen
 import com.arvqa.novelreader.reader.ReaderScreen
+import com.arvqa.novelreader.settings.Settings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,10 +75,11 @@ import org.json.JSONTokener
  * Address bar over a filtered WebView, with Reader Mode drawn over the page. The page
  * area waits until [filterEngine] has loaded. The home screen puts the address bar in the
  * middle with the recent sites below it, over the page, which stays loaded underneath.
+ * A site opens in the mode last chosen for it in the Browse Mode sheet.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: Modifier = Modifier) {
+fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: Settings, modifier: Modifier = Modifier) {
     val progress = database.chapterProgress()
     var address by rememberSaveable { mutableStateOf("") }
     var canGoBack by remember { mutableStateOf(false) }
@@ -101,9 +103,11 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
     val pageKey = normalizeUrl(pageUrl)
     val bookmarked by remember(pageKey) { database.bookmarks().isSaved(pageKey) }.collectAsState(false)
 
-    /** Opens [url] from the app's own UI, which counts as a user navigation. */
+    /** Opens [url] from the app's own UI, which counts as a user navigation, in its site's web mode. */
     fun load(url: String) {
         onHome = false
+        mode = if (settings.modeFor(url) == BrowseMode.Normal) BrowseMode.Normal else BrowseMode.Clean
+        client?.filtering = mode == BrowseMode.Clean
         client?.userNavigated()
         webView?.loadUrl(url)
     }
@@ -113,8 +117,11 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
         address = pageUrl
     }
 
-    /** Extracts the chapter from the page as rendered, without fetching it again. */
-    fun openReader() {
+    /**
+     * Extracts the chapter from the page as rendered, without fetching it again. [quiet]
+     * skips the message when the page has no chapter, for Reader opened by the site's mode.
+     */
+    fun openReader(quiet: Boolean = false) {
         val view = webView ?: return
         loadingChapter = true
         view.evaluateJavascript("document.documentElement.outerHTML") { json ->
@@ -127,7 +134,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
                     is ExtractionResult.Success -> result.chapter
                     is ExtractionResult.LowConfidence -> result.chapter
                     is ExtractionResult.Failed -> {
-                        Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
+                        if (!quiet) Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
                         null
                     }
                 }
@@ -197,6 +204,10 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
                                     if (readAfterLoad) {
                                         readAfterLoad = false
                                         openReader()
+                                    } else if (chapter == null && !loadingChapter && !onHome &&
+                                        settings.modeFor(pageUrl) == BrowseMode.Reader
+                                    ) {
+                                        openReader(quiet = true)
                                     }
                                 }
                                 webViewClient = pageClient
@@ -251,6 +262,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
             ReaderScreen(
                 chapter = current,
                 loading = loadingChapter,
+                settings = settings,
                 startParagraph = startParagraph,
                 onProgress = { paragraph, percent ->
                     scope.launch {
@@ -299,6 +311,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
             current = mode,
             onSelect = { selected ->
                 showModes = false
+                settings.rememberMode(pageUrl, selected)
                 if (selected == BrowseMode.Reader) {
                     openReader()
                 } else if (selected != mode) {

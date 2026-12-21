@@ -1,0 +1,120 @@
+package com.arvqa.novelreader.settings
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import com.arvqa.novelreader.browser.BrowseMode
+import com.arvqa.novelreader.home.siteKey
+
+enum class ReaderFont(val label: String, val family: FontFamily) {
+    Serif("Serif", FontFamily.Serif),
+    Sans("Sans serif", FontFamily.SansSerif),
+    Mono("Monospace", FontFamily.Monospace),
+}
+
+/** Reader colours. Sepia is the mockup's. */
+enum class ReaderTheme(val label: String, val paper: Color, val ink: Color, val muted: Color, val accent: Color) {
+    Sepia("Sepia", Color(0xFFF7EEDF), Color(0xFF3B2F25), Color(0xFFE9DCC6), Color(0xFF5E7B57)),
+    Dark("Dark", Color(0xFF1F1F1F), Color(0xFFD8D4CC), Color(0xFF3A3A3A), Color(0xFF5E7B57)),
+    Black("Black", Color(0xFF000000), Color(0xFFB8B4AC), Color(0xFF262626), Color(0xFF4A6345)),
+}
+
+val FONT_SIZES = 14..28 step 2
+val LINE_SPACINGS = listOf(1.3f, 1.6f, 1.9f)
+
+/** Reader settings and the mode remembered for each site, kept in SharedPreferences. */
+class Settings(context: Context) {
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    private var fontState by mutableStateOf(enumOr(prefs.getString(FONT, null), ReaderFont.Serif))
+    var font: ReaderFont
+        get() = fontState
+        set(value) {
+            fontState = value
+            prefs.edit().putString(FONT, value.name).apply()
+        }
+
+    private var fontSizeState by mutableIntStateOf(prefs.getInt(FONT_SIZE, 18))
+    var fontSizeSp: Int
+        get() = fontSizeState
+        set(value) {
+            fontSizeState = value.coerceIn(FONT_SIZES.first, FONT_SIZES.last)
+            prefs.edit().putInt(FONT_SIZE, fontSizeState).apply()
+        }
+
+    private var lineSpacingState by mutableFloatStateOf(prefs.getFloat(LINE_SPACING, 1.6f))
+    var lineSpacing: Float
+        get() = lineSpacingState
+        set(value) {
+            lineSpacingState = value
+            prefs.edit().putFloat(LINE_SPACING, value).apply()
+        }
+
+    private var themeState by mutableStateOf(enumOr(prefs.getString(THEME, null), ReaderTheme.Sepia))
+    var theme: ReaderTheme
+        get() = themeState
+        set(value) {
+            themeState = value
+            prefs.edit().putString(THEME, value.name).apply()
+        }
+
+    private var pageTurningState by mutableStateOf(prefs.getBoolean(PAGE_TURNING, true))
+
+    /** Taps on the left or right third, and the volume keys, turn the page. */
+    var pageTurning: Boolean
+        get() = pageTurningState
+        set(value) {
+            pageTurningState = value
+            prefs.edit().putBoolean(PAGE_TURNING, value).apply()
+        }
+
+    private var autoContinueState by mutableStateOf(prefs.getBoolean(AUTO_CONTINUE, true))
+
+    /** Going on past the end of a chapter opens the next one. */
+    var autoContinue: Boolean
+        get() = autoContinueState
+        set(value) {
+            autoContinueState = value
+            prefs.edit().putBoolean(AUTO_CONTINUE, value).apply()
+        }
+
+    private var siteModes = parseSiteModes(prefs.getString(SITE_MODES, "").orEmpty())
+
+    /** The mode last chosen for [url]'s site; Clean Web when none was. */
+    fun modeFor(url: String): BrowseMode = siteKey(url)?.let { siteModes[it] } ?: BrowseMode.Clean
+
+    fun rememberMode(url: String, mode: BrowseMode) {
+        val key = siteKey(url) ?: return
+        siteModes = if (mode == BrowseMode.Clean) siteModes - key else siteModes + (key to mode)
+        prefs.edit().putString(SITE_MODES, formatSiteModes(siteModes)).apply()
+    }
+
+    private companion object {
+        const val FONT = "font_family"
+        const val FONT_SIZE = "font_size_sp"
+        const val LINE_SPACING = "line_spacing"
+        const val THEME = "theme"
+        const val PAGE_TURNING = "page_turning"
+        const val AUTO_CONTINUE = "auto_continue"
+        const val SITE_MODES = "site_modes"
+    }
+}
+
+private inline fun <reified T : Enum<T>> enumOr(name: String?, default: T): T =
+    enumValues<T>().firstOrNull { it.name == name } ?: default
+
+/** Reads "site=Mode" lines, skipping any it does not understand. */
+internal fun parseSiteModes(text: String): Map<String, BrowseMode> =
+    text.lines().mapNotNull { line ->
+        val site = line.substringBefore('=', "")
+        val mode = BrowseMode.entries.firstOrNull { it.name == line.substringAfter('=') }
+        if (site.isEmpty() || mode == null) null else site to mode
+    }.toMap()
+
+internal fun formatSiteModes(modes: Map<String, BrowseMode>): String =
+    modes.entries.joinToString("\n") { "${it.key}=${it.value.name}" }

@@ -1,10 +1,14 @@
 package com.arvqa.novelreader.reader
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -23,12 +27,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -38,24 +58,21 @@ import androidx.compose.ui.unit.sp
 import com.arvqa.novelreader.R
 import com.arvqa.novelreader.extract.Chapter
 import com.arvqa.novelreader.extract.ReaderBlock
+import com.arvqa.novelreader.settings.Settings
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-
-// Sepia reading colours from the mockup.
-private val Paper = Color(0xFFF7EEDF)
-private val Ink = Color(0xFF3B2F25)
-private val Muted = Color(0xFFE9DCC6)
-private val Accent = Color(0xFF5E7B57)
+import kotlinx.coroutines.launch
 
 /**
- * A chapter as plain serif text, with Previous and Next at the bottom, like the mockup's
- * Reader Mode. Opens at [startParagraph] and reports the paragraph at the top as the
- * reader scrolls.
+ * A chapter as plain text, with Previous and Next at the bottom, like the mockup's
+ * Reader Mode, in the font, size and colours from [settings]. Opens at [startParagraph]
+ * and reports the paragraph at the top as the reader scrolls.
  */
 @Composable
 fun ReaderScreen(
     chapter: Chapter,
     loading: Boolean,
+    settings: Settings,
     startParagraph: Int,
     onProgress: (paragraph: Int, percent: Float) -> Unit,
     onBack: () -> Unit,
@@ -80,37 +97,117 @@ fun ReaderScreen(
         }
     }
 
-    Surface(color = Paper, contentColor = Ink, modifier = modifier.fillMaxSize()) {
-        Column {
-            IconButton(onClick = onBack, modifier = Modifier.padding(4.dp)) {
-                Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back to the web page")
+    val theme = settings.theme
+    val font = settings.font.family
+    val fontSize = settings.fontSizeSp
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    var showTextSettings by remember { mutableStateOf(false) }
+
+    // Read through State, so the long-lived scroll and key handlers see the latest values.
+    val nextUrl by rememberUpdatedState(chapter.nextUrl.takeIf { settings.autoContinue && !loading })
+    val openNext by rememberUpdatedState<() -> Unit> { nextUrl?.let(onOpen) }
+
+    /** Moves one screen less one line, so no line is skipped; forward at the end opens the next chapter. */
+    fun turnPage(forward: Boolean) {
+        if (forward && !listState.canScrollForward) {
+            openNext()
+            return
+        }
+        val line = with(density) { (settings.fontSizeSp * settings.lineSpacing).sp.toPx() }
+        val step = listState.layoutInfo.viewportSize.height - line
+        scope.launch { listState.animateScrollBy(if (forward) step else -step) }
+    }
+
+    // Pulling on past the end of the chapter, by about a third of a screen, opens the next one.
+    val pullPastEnd = remember(listState) {
+        object : NestedScrollConnection {
+            var pulled = 0f
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y < 0 && consumed.y == 0f) {
+                    pulled -= available.y
+                    if (pulled > listState.layoutInfo.viewportSize.height / 3f) {
+                        pulled = 0f
+                        openNext()
+                    }
+                } else {
+                    pulled = 0f
+                }
+                return Offset.Zero
             }
-            HorizontalDivider(color = Muted)
-            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent, trackColor = Muted)
+        }
+    }
+
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+
+    Surface(
+        color = theme.paper,
+        contentColor = theme.ink,
+        modifier = modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { event ->
+                val forward = when (event.key) {
+                    Key.VolumeDown -> true
+                    Key.VolumeUp -> false
+                    else -> return@onPreviewKeyEvent false
+                }
+                if (!settings.pageTurning) return@onPreviewKeyEvent false
+                // Take the key up too, so the volume does not change.
+                if (event.type == KeyEventType.KeyDown) turnPage(forward)
+                true
+            }
+            .focusRequester(focus)
+            .focusable(),
+    ) {
+        Column {
+            Row(Modifier.fillMaxWidth().padding(4.dp)) {
+                IconButton(onClick = onBack) {
+                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back to the web page")
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { showTextSettings = true }) {
+                    Text("Aa", fontSize = 18.sp)
+                }
+            }
+            HorizontalDivider(color = theme.muted)
+            if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = theme.accent, trackColor = theme.muted)
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .nestedScroll(pullPastEnd)
+                    .pointerInput(settings.pageTurning, listState) {
+                        if (!settings.pageTurning) return@pointerInput
+                        detectTapGestures { tap ->
+                            when {
+                                tap.x < size.width / 3f -> turnPage(forward = false)
+                                tap.x > size.width * 2 / 3f -> turnPage(forward = true)
+                            }
+                        }
+                    },
             ) {
                 chapter.novelTitle?.let { title ->
                     item {
                         Text(
                             title,
-                            fontFamily = FontFamily.Serif,
+                            fontFamily = font,
                             fontStyle = FontStyle.Italic,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
                         )
-                        HorizontalDivider(color = Muted, modifier = Modifier.padding(bottom = 16.dp))
+                        HorizontalDivider(color = theme.muted, modifier = Modifier.padding(bottom = 16.dp))
                     }
                 }
                 chapter.chapterTitle?.let { title ->
                     item {
                         Text(
                             title,
-                            fontFamily = FontFamily.Serif,
+                            fontFamily = font,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 30.sp,
+                            fontSize = (fontSize * 5 / 3).sp,
                             lineHeight = 1.2.em,
                             modifier = Modifier.padding(bottom = 16.dp),
                         )
@@ -120,17 +217,28 @@ fun ReaderScreen(
                     when (block) {
                         is ReaderBlock.Paragraph -> Text(
                             block.text,
-                            fontFamily = FontFamily.Serif,
-                            fontSize = 18.sp,
-                            lineHeight = 1.6.em,
+                            fontFamily = font,
+                            fontSize = fontSize.sp,
+                            lineHeight = settings.lineSpacing.em,
                             modifier = Modifier.padding(bottom = 14.dp),
                         )
                         is ReaderBlock.Heading -> Text(
                             block.text,
-                            fontFamily = FontFamily.Serif,
+                            fontFamily = font,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 21.sp,
+                            fontSize = (fontSize * 7 / 6).sp,
                             modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                    }
+                }
+                if (settings.autoContinue && chapter.nextUrl != null) {
+                    item {
+                        Text(
+                            "Keep going for the next chapter",
+                            fontSize = 14.sp,
+                            fontStyle = FontStyle.Italic,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
                         )
                     }
                 }
@@ -138,8 +246,8 @@ fun ReaderScreen(
             Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
                 LinearProgressIndicator(
                     progress = { progress },
-                    color = Accent,
-                    trackColor = Muted,
+                    color = theme.accent,
+                    trackColor = theme.muted,
                     drawStopIndicator = {},
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -148,17 +256,20 @@ fun ReaderScreen(
                     Text("${(progress * 100).toInt()}%", fontSize = 14.sp)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ChapterButton(chapter.prevUrl, loading, onOpen, Muted, Ink, Modifier.weight(1f)) {
+                    ChapterButton(chapter.prevUrl, loading, onOpen, theme.muted, theme.ink, Modifier.weight(1f)) {
                         Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = null)
                         Text("Previous", fontSize = 16.sp, modifier = Modifier.padding(start = 4.dp))
                     }
-                    ChapterButton(chapter.nextUrl, loading, onOpen, Accent, Color.White, Modifier.weight(1f)) {
+                    ChapterButton(chapter.nextUrl, loading, onOpen, theme.accent, Color.White, Modifier.weight(1f)) {
                         Text("Next", fontSize = 16.sp, modifier = Modifier.padding(end = 4.dp))
                         Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null)
                     }
                 }
             }
         }
+    }
+    if (showTextSettings) {
+        TextSettingsSheet(settings, onDismiss = { showTextSettings = false })
     }
 }
 

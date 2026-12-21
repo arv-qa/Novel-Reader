@@ -8,6 +8,7 @@ import androidx.room.Room
 import com.arvqa.novelreader.adblock.AdblockRustEngine
 import com.arvqa.novelreader.adblock.FilterEngine
 import com.arvqa.novelreader.data.AppDatabase
+import com.arvqa.novelreader.settings.Settings
 import com.arvqa.novelreader.update.UpdateWorker
 import java.io.File
 import kotlin.concurrent.thread
@@ -18,6 +19,8 @@ class NovelReaderApp : Application() {
         private set
 
     val database by lazy { Room.databaseBuilder(this, AppDatabase::class.java, "novelreader.db").build() }
+
+    val settings by lazy { Settings(this) }
 
     override fun onCreate() {
         super.onCreate()
