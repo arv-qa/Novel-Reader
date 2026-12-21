@@ -82,4 +82,18 @@ interface OfflineDao {
 
     @Update
     fun updateChapter(chapter: OfflineChapter)
+
+    @Query("SELECT url FROM offline_chapter WHERE novel_id = :novelId")
+    fun chapterUrls(novelId: Long): List<String>
+
+    /** The next chapter of the novel to download, in the list's order. */
+    @Query("SELECT * FROM offline_chapter WHERE novel_id = :novelId AND state = 'Pending' ORDER BY list_order LIMIT 1")
+    fun nextPending(novelId: Long): OfflineChapter?
+
+    @Query("SELECT * FROM offline_novel WHERE id = :id")
+    fun novel(id: Long): OfflineNovel?
+
+    /** Changes only what the reader asked of the novel, so it can't undo another change to the row. */
+    @Query("UPDATE offline_novel SET intent = :intent, pause_reason = :pauseReason, updated_at = :now WHERE id = :id")
+    fun setIntent(id: Long, intent: DownloadIntent, pauseReason: String?, now: Long)
 }

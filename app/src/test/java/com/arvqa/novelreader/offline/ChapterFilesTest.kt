@@ -86,7 +86,7 @@ class ChapterFilesTest {
     fun aCrashAfterTheRenameAndBeforeTheRowIsSavedIsRecovered() {
         val row = row(1, ChapterState.Validating)
         dao.failNextUpdate = true
-        assertThrows(IOException::class.java) { files.save(row, chapter(1), now = 5) }
+        assertThrows(Killed::class.java) { files.save(row, chapter(1), now = 5) }
         assertEquals(ChapterState.Validating, state(1))
         assertNull(files.open(url(1)))
 
@@ -100,7 +100,7 @@ class ChapterFilesTest {
     fun aFinishedFileThatIsNotTheChapterIsQuarantinedNotVerified() {
         val row = row(1, ChapterState.Validating)
         dao.failNextUpdate = true
-        assertThrows(IOException::class.java) { files.save(row, chapter(1), now = 5) }
+        assertThrows(Killed::class.java) { files.save(row, chapter(1), now = 5) }
         saved().single().writeText("not a chapter")
 
         files.reconcile(now = 9)
@@ -180,7 +180,7 @@ class ChapterFilesTest {
         row(2, ChapterState.Downloading, attempts = 1)
         val crashed = row(3, ChapterState.Validating)
         dao.failNextUpdate = true
-        assertThrows(IOException::class.java) { files.save(crashed, chapter(3), now = 6) }
+        assertThrows(Killed::class.java) { files.save(crashed, chapter(3), now = 6) }
         row(4, ChapterState.Failed)
         folder.newFile("left.txt.tmp")
         folder.newFile("orphan.txt")
