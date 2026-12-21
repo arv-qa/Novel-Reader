@@ -13,6 +13,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,6 +33,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -54,6 +56,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.arvqa.novelreader.R
@@ -75,7 +78,13 @@ import com.arvqa.novelreader.home.HomeBanner
 import com.arvqa.novelreader.home.RecentSiteIcons
 import com.arvqa.novelreader.home.RecentSites
 import com.arvqa.novelreader.library.LibraryScreen
+import com.arvqa.novelreader.offline.OfflineChapters
 import com.arvqa.novelreader.reader.ReaderScreen
+import com.arvqa.novelreader.reader.TEXT_AT_TOP_SCRIPT
+import com.arvqa.novelreader.reader.blockAt
+import com.arvqa.novelreader.reader.pickScript
+import com.arvqa.novelreader.reader.scrollToTextScript
+import com.arvqa.novelreader.reader.textOf
 import com.arvqa.novelreader.settings.SearchEngine
 import com.arvqa.novelreader.settings.SearchEngineDialog
 import com.arvqa.novelreader.settings.Settings
@@ -84,6 +93,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONTokener
+import java.io.File
 import java.net.URLEncoder
 
 /**
@@ -106,6 +116,8 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     var showAbout by remember { mutableStateOf(false) }
     var showTabs by remember { mutableStateOf(false) }
     var finding by remember { mutableStateOf(false) }
+    // Showing Reader Mode where the chapter text is: the next tap on the page picks it.
+    var picking by remember { mutableStateOf(false) }
     var linkMenu by remember { mutableStateOf<LinkMenu?>(null) }
     val incognitoSupported = remember { Incognito.supported }
     var onHome by rememberSaveable { mutableStateOf(true) }
@@ -116,6 +128,9 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val recentSites = remember { RecentSites(context) }
+    val offline = remember { OfflineChapters(File(context.filesDir, "offline")) }
+    LaunchedEffect(offline) { withContext(Dispatchers.IO) { offline.load() } }
+    val savedChapters by offline.saved.collectAsState()
     val pageKey = normalizeUrl(pageUrl)
     val bookmarked by remember(pageKey) { database.bookmarks().isSaved(pageKey) }.collectAsState(false)
 
@@ -141,6 +156,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
         onHome = url.isEmpty()
         address = url
         finding = false
+        picking = false
         chapter = null
         loadingChapter = false
     }
@@ -187,33 +203,90 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     fun openReader(retries: Int = 0) {
         val view = tabs.selected.webView ?: return
         loadingChapter = true
+        view.evaluateJavascript(TEXT_AT_TOP_SCRIPT) { topJson ->
+            val textAtTop = JSONTokener(topJson).nextValue() as? String ?: ""
+            view.evaluateJavascript("document.documentElement.outerHTML") { json ->
+                val url = view.url.orEmpty()
+                val html = JSONTokener(json).nextValue() as? String
+                scope.launch {
+                    val result = html?.let { withContext(Dispatchers.Default) { ChapterExtractor.extract(it, url, settings.readerSelectorFor(url)) } }
+                        ?: ExtractionResult.Failed("This page has no content yet")
+                    if (result !is ExtractionResult.Success && retries > 0) {
+                        delay(RETRY_DELAY_MS)
+                        openReader(retries - 1)
+                        return@launch
+                    }
+                    val extracted = when (result) {
+                        is ExtractionResult.Success -> result.chapter
+                        is ExtractionResult.LowConfidence -> {
+                            Toast.makeText(context, "${result.reason}. If text is missing, switch back to the web page.", Toast.LENGTH_LONG).show()
+                            result.chapter
+                        }
+                        is ExtractionResult.Failed -> {
+                            Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
+                            null
+                        }
+                    }
+                    val reason = (result as? ExtractionResult.LowConfidence)?.reason ?: (result as? ExtractionResult.Failed)?.reason
+                    SessionLog.log("Reader: ${result::class.simpleName}, ${extracted?.blocks?.size ?: 0} blocks, next ${extracted?.nextUrl != null}${reason?.let { ", $it" }.orEmpty()}")
+                    // A page scrolled down opens Reader Mode at the same text, otherwise at the saved place.
+                    startParagraph = extracted?.let { blockAt(it.blocks.map(::textOf), textAtTop) }
+                        ?: extracted?.let { progress.get(normalizeUrl(it.url))?.paragraphIndex } ?: 0
+                    loadingChapter = false
+                    chapter = extracted
+                }
+            }
+        }
+    }
+
+    /** Opens a GitHub issue about how Reader Mode reads this page, with the page's outline but none of its text. */
+    fun reportExtraction() {
+        val view = tabs.selected.webView ?: return
+        val url = view.url.orEmpty()
         view.evaluateJavascript("document.documentElement.outerHTML") { json ->
-            val url = view.url.orEmpty()
-            val html = JSONTokener(json).nextValue() as? String
+            val html = JSONTokener(json).nextValue() as? String ?: return@evaluateJavascript
             scope.launch {
-                val result = html?.let { withContext(Dispatchers.Default) { ChapterExtractor.extract(it, url) } }
-                    ?: ExtractionResult.Failed("This page has no content yet")
-                if (result !is ExtractionResult.Success && retries > 0) {
-                    delay(RETRY_DELAY_MS)
-                    openReader(retries - 1)
-                    return@launch
-                }
-                val extracted = when (result) {
-                    is ExtractionResult.Success -> result.chapter
-                    is ExtractionResult.LowConfidence -> {
-                        Toast.makeText(context, "${result.reason}. If text is missing, switch back to the web page.", Toast.LENGTH_LONG).show()
-                        result.chapter
+                val outline = withContext(Dispatchers.Default) { ChapterExtractor.outline(html, url, settings.readerSelectorFor(url)) }
+                val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+                val report = feedbackUrl(
+                    version, Build.VERSION.RELEASE, "${Build.MANUFACTURER} ${Build.MODEL}", url, SessionLog.lines(),
+                    title = "Reader: ${Uri.parse(url).host.orEmpty()}", details = outline,
+                )
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(report)))
+            }
+        }
+    }
+
+    /** Closes Reader Mode so the next tap on the page shows where the chapter text is. */
+    fun startPicking() {
+        chapter = null
+        finding = false
+        picking = true
+    }
+
+    /**
+     * Finds the chapter text at a tap, given as fractions of the page's size, and when
+     * Reader Mode can read it there, keeps the place for the site and opens Reader Mode.
+     */
+    fun pickAt(x: Float, y: Float) {
+        val view = tabs.selected.webView ?: return
+        val url = view.url.orEmpty()
+        view.evaluateJavascript(pickScript(x, y)) { selectorJson ->
+            val selector = JSONTokener(selectorJson).nextValue() as? String
+            view.evaluateJavascript("document.documentElement.outerHTML") { json ->
+                val html = JSONTokener(json).nextValue() as? String
+                scope.launch {
+                    val result = if (selector.isNullOrEmpty() || html == null) null
+                    else withContext(Dispatchers.Default) { ChapterExtractor.extract(html, url, selector) }
+                    SessionLog.log("Pick: ${result?.let { it::class.simpleName } ?: "nothing"}")
+                    if (result == null || result is ExtractionResult.Failed) {
+                        Toast.makeText(context, "No chapter text there. Tap a paragraph of the chapter.", Toast.LENGTH_LONG).show()
+                        return@launch
                     }
-                    is ExtractionResult.Failed -> {
-                        Toast.makeText(context, result.reason, Toast.LENGTH_LONG).show()
-                        null
-                    }
+                    settings.setReaderSelector(url, selector)
+                    picking = false
+                    openReader()
                 }
-                val reason = (result as? ExtractionResult.LowConfidence)?.reason ?: (result as? ExtractionResult.Failed)?.reason
-                SessionLog.log("Reader: ${result::class.simpleName}, ${extracted?.blocks?.size ?: 0} blocks, next ${extracted?.nextUrl != null}${reason?.let { ", $it" }.orEmpty()}")
-                startParagraph = extracted?.let { progress.get(normalizeUrl(it.url))?.paragraphIndex } ?: 0
-                loadingChapter = false
-                chapter = extracted
             }
         }
     }
@@ -271,6 +344,17 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
             pageClient.onPageError = {
                 if (it != null) SessionLog.log("Page error: ${it.title} (${it.detail})")
                 tab.pageError = it
+                // A chapter saved for offline reading opens in Reader Mode when its page can't load.
+                if (it != null && tab === tabs.selected && !tab.incognito && offline.isSaved(it.url)) {
+                    tab.readAfterLoad = false
+                    scope.launch {
+                        val saved = withContext(Dispatchers.IO) { offline.get(it.url) } ?: return@launch
+                        SessionLog.log("Reader: saved copy")
+                        startParagraph = progress.get(normalizeUrl(saved.url))?.paragraphIndex ?: 0
+                        loadingChapter = false
+                        chapter = saved
+                    }
+                }
             }
             webViewClient = pageClient
             webChromeClient = PopupChromeClient { pageClient.filtering }.apply {
@@ -362,7 +446,11 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BrowseModeButtons(selectedTab.mode, onSelect = ::selectMode, modifier = Modifier.weight(1f))
-                    MoreMenu(pageUrl, database, settings, onAbout = { showAbout = true }, onFind = { finding = true })
+                    MoreMenu(
+                        pageUrl, database, settings, onAbout = { showAbout = true }, onFind = { finding = true },
+                        onReportReader = ::reportExtraction,
+                        onPickText = if (selectedTab.incognito) null else ::startPicking,
+                    )
                 }
             }
             // Clip, because a WebView with no page yet fills its whole canvas, which in Compose
@@ -386,6 +474,9 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
+                }
+                if (picking && !onHome) {
+                    PickOverlay(onPick = ::pickAt, onCancel = { picking = false })
                 }
                 selectedTab.pageError?.let { error ->
                     ErrorPage(
@@ -463,6 +554,25 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     }
                 },
                 onBack = { chapter = null },
+                onReport = ::reportExtraction,
+                onPickText = if (selectedTab.incognito) null else ::startPicking,
+                saved = savedChapters.any { normalizeUrl(it.url) == normalizeUrl(current.url) },
+                onSaveOffline = { saved: Boolean ->
+                    scope.launch(Dispatchers.IO) {
+                        if (saved) offline.remove(listOf(current.url)) else offline.save(current)
+                    }
+                    Unit
+                }.takeIf { !selectedTab.incognito },
+                onForgetPick = {
+                    settings.setReaderSelector(current.url, null)
+                    openReader()
+                }.takeIf { settings.readerSelectorFor(current.url) != null },
+                onClose = { url, text ->
+                    val view = tabs.selected.webView
+                    if (view != null && normalizeUrl(view.url.orEmpty()) == normalizeUrl(url)) {
+                        view.evaluateJavascript(scrollToTextScript(text), null)
+                    }
+                },
                 onOpen = { url ->
                     tabs.selected.readAfterLoad = true
                     loadingChapter = true
@@ -487,6 +597,8 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     load(url)
                 },
                 onMore = { url, read -> linkMenu = LinkMenu(url, fromPage = false, read = read) },
+                offline = savedChapters,
+                onRemoveOffline = { urls -> scope.launch(Dispatchers.IO) { offline.remove(urls) } },
                 onBack = { showLibrary = false },
             )
         }
@@ -537,9 +649,13 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     BackHandler(enabled = showAbout) { showAbout = false }
     BackHandler(enabled = showTabs) { showTabs = false }
     BackHandler(enabled = finding && !onHome) { finding = false }
+    BackHandler(enabled = picking && !onHome) { picking = false }
 }
 
-/** Find in page (on a page only), Back up, Restore, Search engine, Send feedback and About, behind the three-dot button. */
+/**
+ * Find in page, Show Reader the chapter text and Report a Reader problem (on a page only), Back up, Restore, Search engine,
+ * Send feedback and About, behind the three-dot button.
+ */
 @Composable
 private fun MoreMenu(
     pageUrl: String,
@@ -548,6 +664,8 @@ private fun MoreMenu(
     onAbout: () -> Unit,
     modifier: Modifier = Modifier,
     onFind: (() -> Unit)? = null,
+    onReportReader: (() -> Unit)? = null,
+    onPickText: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -634,6 +752,24 @@ private fun MoreMenu(
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 },
             )
+            if (onPickText != null) {
+                DropdownMenuItem(
+                    text = { Text("Show Reader the chapter text") },
+                    onClick = {
+                        showMenu = false
+                        onPickText()
+                    },
+                )
+            }
+            if (onReportReader != null) {
+                DropdownMenuItem(
+                    text = { Text("Report a Reader problem") },
+                    onClick = {
+                        showMenu = false
+                        onReportReader()
+                    },
+                )
+            }
             DropdownMenuItem(
                 text = { Text("About and updates") },
                 onClick = {
@@ -712,3 +848,22 @@ private const val RETRY_DELAY_MS = 500L
 /** WebView's user agent without the "; wv" and "Version/4.0" marks that tell sites it is an in-app browser. */
 internal fun chromeUserAgent(webViewAgent: String): String =
     webViewAgent.replace("; wv)", ")").replace(" Version/4.0", "")
+
+/** Over the page while picking: a note on what to do, and the next tap goes to [onPick] as fractions of the page's size. */
+@Composable
+private fun PickOverlay(onPick: (x: Float, y: Float) -> Unit, onCancel: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures { onPick(it.x / size.width, it.y / size.height) }
+            },
+    ) {
+        Surface(tonalElevation = 3.dp, shadowElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Tap a paragraph of the chapter text.", Modifier.weight(1f))
+                TextButton(onClick = onCancel) { Text("Cancel") }
+            }
+        }
+    }
+}

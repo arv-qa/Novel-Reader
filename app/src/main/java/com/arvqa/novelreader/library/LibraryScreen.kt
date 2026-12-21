@@ -1,5 +1,6 @@
 package com.arvqa.novelreader.library
 
+import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -49,6 +50,7 @@ import com.arvqa.novelreader.data.AppDatabase
 import com.arvqa.novelreader.data.ChapterProgress
 import com.arvqa.novelreader.data.HISTORY_DAYS
 import com.arvqa.novelreader.data.NovelStatus
+import com.arvqa.novelreader.offline.SavedChapter
 import com.arvqa.novelreader.settings.Settings
 import kotlinx.coroutines.launch
 
@@ -57,7 +59,9 @@ import kotlinx.coroutines.launch
  * pages and the pages visited, with a search box that filters all three by title or URL.
  * Novels have a [ReadingStatus], which the reader sets on each and can filter them by.
  * [onContinue] reopens a chapter in Reader Mode; [onOpen] opens a page. Pressing and holding
- * an entry calls [onMore], to open it in a new tab, with [read] for a novel.
+ * an entry calls [onMore], to open it in a new tab, with [read] for a novel. [offline] are
+ * the chapters saved to read offline, by novel; they open like a novel's chapter, and
+ * [onRemoveOffline] deletes saved chapters.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -68,6 +72,8 @@ fun LibraryScreen(
     onOpen: (url: String) -> Unit,
     onMore: (url: String, read: Boolean) -> Unit,
     onBack: () -> Unit,
+    offline: List<SavedChapter>,
+    onRemoveOffline: (urls: List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val allNovels by remember { database.chapterProgress().novels() }.collectAsState(emptyList())
@@ -84,6 +90,8 @@ fun LibraryScreen(
     }
     val bookmarks = allBookmarks.filter { matches(query, it.title, it.url) }
     val history = allHistory.filter { matches(query, it.title, it.url) }
+    val offlineNovels = offline.filter { matches(query, it.novelTitle, it.chapterTitle, it.url) }
+        .groupBy { it.novelTitle ?: Uri.parse(it.url).host.orEmpty() }
     val scope = rememberCoroutineScope()
 
     Surface(modifier.fillMaxSize()) {
@@ -105,6 +113,7 @@ fun LibraryScreen(
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Novels") })
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Bookmarks") })
                 Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("History") })
+                Tab(selected = tab == 3, onClick = { tab = 3 }, text = { Text("Offline") })
             }
             if (tab == 0) {
                 Row(
@@ -179,6 +188,40 @@ fun LibraryScreen(
                             }
                         }
                         HorizontalDivider()
+                    }
+                }
+            } else if (tab == 3) {
+                if (offlineNovels.isEmpty()) {
+                    Empty(if (query.isBlank()) "Chapters you save in Reader Mode with the download button show up here." else "No saved chapters match.")
+                }
+                LazyColumn {
+                    offlineNovels.forEach { (novel, chapters) ->
+                        item(key = "novel:$novel") {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, top = 8.dp)) {
+                                Text(novel, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { onRemoveOffline(chapters.map { it.url }) }) { Text("Delete all") }
+                            }
+                        }
+                        items(chapters, key = { it.url }) { saved ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .combinedClickable(onLongClick = { onMore(saved.url, true) }, onClick = { onContinue(saved.url) })
+                                    .padding(start = 32.dp),
+                            ) {
+                                Text(
+                                    saved.chapterTitle ?: saved.url,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(onClick = { onRemoveOffline(listOf(saved.url)) }) {
+                                    Icon(painterResource(R.drawable.ic_close), contentDescription = "Delete the offline copy")
+                                }
+                            }
+                        }
+                        item(key = "divider:$novel") { HorizontalDivider() }
                     }
                 }
             } else {

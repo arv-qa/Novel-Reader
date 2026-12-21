@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -93,7 +95,12 @@ import kotlinx.coroutines.launch
  * and reports the paragraph at the top as the reader scrolls. Read aloud saves its
  * progress only with [saveProgress], which is off in incognito tabs. Text selected in a
  * paragraph can be highlighted: [highlights] are this chapter's, and [onHighlight] and
- * [onRemoveHighlights] save and delete them.
+ * [onRemoveHighlights] save and delete them. When Reader Mode closes, [onClose] gets the
+ * text of the paragraph at the top, so the web page can scroll to it. [onReport] reports
+ * text that came out wrong, [onSaveOffline] saves the chapter to read offline or, when
+ * it is [saved], removes it, [onPickText] lets the reader show where the chapter text is
+ * on the page, and [onForgetPick] forgets that place for the site; each is null when it
+ * can't be used.
  */
 @Composable
 fun ReaderScreen(
@@ -104,6 +111,12 @@ fun ReaderScreen(
     saveProgress: Boolean,
     onProgress: (paragraph: Int, percent: Float) -> Unit,
     onBack: () -> Unit,
+    onClose: (chapterUrl: String, paragraphText: String) -> Unit,
+    onReport: () -> Unit,
+    saved: Boolean,
+    onSaveOffline: ((saved: Boolean) -> Unit)?,
+    onPickText: (() -> Unit)?,
+    onForgetPick: (() -> Unit)?,
     onOpen: (url: String) -> Unit,
     highlights: List<Highlight>,
     onHighlight: (Highlight) -> Unit,
@@ -118,6 +131,16 @@ fun ReaderScreen(
             val info = listState.layoutInfo
             val last = info.visibleItemsInfo.lastOrNull()?.index ?: 0
             if (info.totalItemsCount == 0) 0f else (last + 1f) / info.totalItemsCount
+        }
+    }
+
+    val current by rememberUpdatedState(chapter to listState)
+    val close by rememberUpdatedState(onClose)
+    DisposableEffect(Unit) {
+        onDispose {
+            val (shown, state) = current
+            val block = (state.firstVisibleItemIndex - listOfNotNull(shown.novelTitle, shown.chapterTitle).size).coerceAtLeast(0)
+            shown.blocks.getOrNull(block)?.let { close(shown.url, textOf(it)) }
         }
     }
 
@@ -292,6 +315,14 @@ fun ReaderScreen(
                         Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back to the web page")
                     }
                     Spacer(Modifier.weight(1f))
+                    onSaveOffline?.let { save ->
+                        IconButton(onClick = { save(saved) }) {
+                            Icon(
+                                painterResource(if (saved) R.drawable.ic_offline_pin else R.drawable.ic_download),
+                                contentDescription = if (saved) "Remove the offline copy" else "Save to read offline",
+                            )
+                        }
+                    }
                     IconButton(onClick = { finding = true }) {
                         Icon(painterResource(R.drawable.ic_search), contentDescription = "Find in chapter")
                     }
@@ -309,6 +340,39 @@ fun ReaderScreen(
                     }
                     IconButton(onClick = { showTextSettings = true }) {
                         Text("Aa", fontSize = 18.sp)
+                    }
+                    Box {
+                        var showMenu by remember { mutableStateOf(false) }
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
+                        }
+                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            onPickText?.let { pick ->
+                                DropdownMenuItem(
+                                    text = { Text("Show Reader the chapter text") },
+                                    onClick = {
+                                        showMenu = false
+                                        pick()
+                                    },
+                                )
+                            }
+                            onForgetPick?.let { forget ->
+                                DropdownMenuItem(
+                                    text = { Text("Forget the text picked for this site") },
+                                    onClick = {
+                                        showMenu = false
+                                        forget()
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Report text that looks wrong") },
+                                onClick = {
+                                    showMenu = false
+                                    onReport()
+                                },
+                            )
+                        }
                     }
                 }
             }
