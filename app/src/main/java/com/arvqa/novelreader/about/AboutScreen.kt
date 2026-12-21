@@ -48,7 +48,7 @@ import java.io.IOException
 import java.text.DateFormat
 import java.util.Date
 
-private const val CREATOR = "Anoop"
+private const val CREATOR = "ARV"
 private const val SOURCE = "https://github.com/arv-qa/Novel-Reader"
 
 /** The app's version, install date and creator, with a button to check GitHub for a newer release. */
@@ -109,7 +109,7 @@ fun AboutScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 Text("NovelReader", style = MaterialTheme.typography.headlineSmall)
                 Text("Ad-free reading for web novels", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(24.dp))
-                Detail("Version", "$version (build ${info.longVersionCode})")
+                Detail("Version", version)
                 Detail("Last updated", DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(info.lastUpdateTime)))
                 Detail("Created by", CREATOR)
                 Detail("Licence", "Apache 2.0")
