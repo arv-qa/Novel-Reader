@@ -841,6 +841,13 @@ private fun MoreMenu(
                     },
                 )
             }
+DropdownMenuItem(
+                text = { Text(if (settings.fullScreen) "Exit full screen" else "Full screen") },
+                onClick = {
+                    showMenu = false
+                    settings.fullScreen = !settings.fullScreen
+                },
+            )
             DropdownMenuItem(
                 text = { Text("About and updates") },
                 onClick = {

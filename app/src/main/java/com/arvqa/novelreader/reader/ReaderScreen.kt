@@ -365,6 +365,13 @@ fun ReaderScreen(
                                     },
                                 )
                             }
+DropdownMenuItem(
+                                text = { Text(if (settings.fullScreen) "Exit full screen" else "Full screen") },
+                                onClick = {
+                                    showMenu = false
+                                    settings.fullScreen = !settings.fullScreen
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text("Report text that looks wrong") },
                                 onClick = {
