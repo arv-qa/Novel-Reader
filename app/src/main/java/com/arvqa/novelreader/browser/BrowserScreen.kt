@@ -194,9 +194,9 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     AndroidView(
                         factory = { context ->
                             WebView(context).apply {
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.setSupportMultipleWindows(true)
+                                this.settings.javaScriptEnabled = true
+                                this.settings.domStorageEnabled = true
+                                this.settings.setSupportMultipleWindows(true)
                                 val pageClient = CleanWebViewClient(filterEngine) { url, back ->
                                     if (!onHome) address = url
                                     pageUrl = url

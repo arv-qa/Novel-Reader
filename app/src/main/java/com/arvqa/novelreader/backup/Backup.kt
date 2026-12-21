@@ -32,8 +32,8 @@ suspend fun exportBackup(database: AppDatabase, settings: Settings): String {
  * whichever copy is newer. Throws [IllegalArgumentException] for a file this app can't read.
  */
 suspend fun importBackup(database: AppDatabase, settings: Settings, text: String) {
-    val json = runCatching { JSONObject(text) }.getOrNull()
-    require(json != null && json.has("format")) { "This isn't a NovelReader backup" }
+    val json = runCatching { JSONObject(text) }.getOrNull()?.takeIf { it.has("format") }
+        ?: throw IllegalArgumentException("This isn't a NovelReader backup")
     require(json.getInt("format") <= BACKUP_FORMAT) { "This backup is from a newer NovelReader. Update the app first." }
 
     val progressDao = database.chapterProgress()
