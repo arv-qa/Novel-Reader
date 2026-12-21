@@ -166,4 +166,23 @@ class ChapterExtractorTest {
         assertTrue(outline, outline.contains("div.post > div.post-body.entry-content"))
         assertTrue(outline, "lanterns" !in outline && "Quiet Gate" !in outline)
     }
+
+    @Test
+    fun aPickedSelectorComesFirstAndOthersStillWorkWithoutIt() {
+        val page = "<html><body><div class=\"notes\">" + "Translator notes go here and run long. ".repeat(40) +
+            "</div><div class=\"story\">" + (1..6).joinToString("") { "<p>Story paragraph $it. " + "Snow fell on the pass. ".repeat(5) + "</p>" } +
+            "</div></body></html>"
+        val picked = (ChapterExtractor.extract(page, "https://n.example/c/2", "div.story") as ExtractionResult.Success).chapter
+        assertTrue(picked.blocks.first().text.startsWith("Story paragraph 1."))
+        // A selector that finds nothing, or that Jsoup can't read, leaves the usual rules.
+        assertEquals(
+            ChapterExtractor.extract(page, "https://n.example/c/2"),
+            ChapterExtractor.extract(page, "https://n.example/c/2", "div.gone"),
+        )
+        assertEquals(
+            ChapterExtractor.extract(page, "https://n.example/c/2"),
+            ChapterExtractor.extract(page, "https://n.example/c/2", "div[[["),
+        )
+        assertTrue(ChapterExtractor.outline(page, "https://n.example/c/2", "div.story").startsWith("Rule: Site pick (div.story)"))
+    }
 }

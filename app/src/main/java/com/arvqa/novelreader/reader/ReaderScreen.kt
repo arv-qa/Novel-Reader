@@ -97,7 +97,9 @@ import kotlinx.coroutines.launch
  * paragraph can be highlighted: [highlights] are this chapter's, and [onHighlight] and
  * [onRemoveHighlights] save and delete them. When Reader Mode closes, [onClose] gets the
  * text of the paragraph at the top, so the web page can scroll to it. [onReport] reports
- * text that came out wrong.
+ * text that came out wrong, [onPickText] lets the reader show where the chapter text is
+ * on the page, and [onForgetPick] forgets that place for the site; each is null when it
+ * can't be used.
  */
 @Composable
 fun ReaderScreen(
@@ -110,6 +112,8 @@ fun ReaderScreen(
     onBack: () -> Unit,
     onClose: (chapterUrl: String, paragraphText: String) -> Unit,
     onReport: () -> Unit,
+    onPickText: (() -> Unit)?,
+    onForgetPick: (() -> Unit)?,
     onOpen: (url: String) -> Unit,
     highlights: List<Highlight>,
     onHighlight: (Highlight) -> Unit,
@@ -332,6 +336,24 @@ fun ReaderScreen(
                             Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
                         }
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            onPickText?.let { pick ->
+                                DropdownMenuItem(
+                                    text = { Text("Show Reader the chapter text") },
+                                    onClick = {
+                                        showMenu = false
+                                        pick()
+                                    },
+                                )
+                            }
+                            onForgetPick?.let { forget ->
+                                DropdownMenuItem(
+                                    text = { Text("Forget the text picked for this site") },
+                                    onClick = {
+                                        showMenu = false
+                                        forget()
+                                    },
+                                )
+                            }
                             DropdownMenuItem(
                                 text = { Text("Report text that looks wrong") },
                                 onClick = {

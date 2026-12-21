@@ -13,6 +13,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,6 +33,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -54,6 +56,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.arvqa.novelreader.R
@@ -78,6 +81,7 @@ import com.arvqa.novelreader.library.LibraryScreen
 import com.arvqa.novelreader.reader.ReaderScreen
 import com.arvqa.novelreader.reader.TEXT_AT_TOP_SCRIPT
 import com.arvqa.novelreader.reader.blockAt
+import com.arvqa.novelreader.reader.pickScript
 import com.arvqa.novelreader.reader.scrollToTextScript
 import com.arvqa.novelreader.reader.textOf
 import com.arvqa.novelreader.settings.SearchEngine
@@ -110,6 +114,8 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     var showAbout by remember { mutableStateOf(false) }
     var showTabs by remember { mutableStateOf(false) }
     var finding by remember { mutableStateOf(false) }
+    // Showing Reader Mode where the chapter text is: the next tap on the page picks it.
+    var picking by remember { mutableStateOf(false) }
     var linkMenu by remember { mutableStateOf<LinkMenu?>(null) }
     val incognitoSupported = remember { Incognito.supported }
     var onHome by rememberSaveable { mutableStateOf(true) }
@@ -145,6 +151,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
         onHome = url.isEmpty()
         address = url
         finding = false
+        picking = false
         chapter = null
         loadingChapter = false
     }
@@ -197,7 +204,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                 val url = view.url.orEmpty()
                 val html = JSONTokener(json).nextValue() as? String
                 scope.launch {
-                    val result = html?.let { withContext(Dispatchers.Default) { ChapterExtractor.extract(it, url) } }
+                    val result = html?.let { withContext(Dispatchers.Default) { ChapterExtractor.extract(it, url, settings.readerSelectorFor(url)) } }
                         ?: ExtractionResult.Failed("This page has no content yet")
                     if (result !is ExtractionResult.Success && retries > 0) {
                         delay(RETRY_DELAY_MS)
@@ -234,13 +241,47 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
         view.evaluateJavascript("document.documentElement.outerHTML") { json ->
             val html = JSONTokener(json).nextValue() as? String ?: return@evaluateJavascript
             scope.launch {
-                val outline = withContext(Dispatchers.Default) { ChapterExtractor.outline(html, url) }
+                val outline = withContext(Dispatchers.Default) { ChapterExtractor.outline(html, url, settings.readerSelectorFor(url)) }
                 val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
                 val report = feedbackUrl(
                     version, Build.VERSION.RELEASE, "${Build.MANUFACTURER} ${Build.MODEL}", url, SessionLog.lines(),
                     title = "Reader: ${Uri.parse(url).host.orEmpty()}", details = outline,
                 )
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(report)))
+            }
+        }
+    }
+
+    /** Closes Reader Mode so the next tap on the page shows where the chapter text is. */
+    fun startPicking() {
+        chapter = null
+        finding = false
+        picking = true
+    }
+
+    /**
+     * Finds the chapter text at a tap, given as fractions of the page's size, and when
+     * Reader Mode can read it there, keeps the place for the site and opens Reader Mode.
+     */
+    fun pickAt(x: Float, y: Float) {
+        val view = tabs.selected.webView ?: return
+        val url = view.url.orEmpty()
+        view.evaluateJavascript(pickScript(x, y)) { selectorJson ->
+            val selector = JSONTokener(selectorJson).nextValue() as? String
+            view.evaluateJavascript("document.documentElement.outerHTML") { json ->
+                val html = JSONTokener(json).nextValue() as? String
+                scope.launch {
+                    val result = if (selector.isNullOrEmpty() || html == null) null
+                    else withContext(Dispatchers.Default) { ChapterExtractor.extract(html, url, selector) }
+                    SessionLog.log("Pick: ${result?.let { it::class.simpleName } ?: "nothing"}")
+                    if (result == null || result is ExtractionResult.Failed) {
+                        Toast.makeText(context, "No chapter text there. Tap a paragraph of the chapter.", Toast.LENGTH_LONG).show()
+                        return@launch
+                    }
+                    settings.setReaderSelector(url, selector)
+                    picking = false
+                    openReader()
+                }
             }
         }
     }
@@ -392,6 +433,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     MoreMenu(
                         pageUrl, database, settings, onAbout = { showAbout = true }, onFind = { finding = true },
                         onReportReader = ::reportExtraction,
+                        onPickText = if (selectedTab.incognito) null else ::startPicking,
                     )
                 }
             }
@@ -416,6 +458,9 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
+                }
+                if (picking && !onHome) {
+                    PickOverlay(onPick = ::pickAt, onCancel = { picking = false })
                 }
                 selectedTab.pageError?.let { error ->
                     ErrorPage(
@@ -494,6 +539,11 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                 },
                 onBack = { chapter = null },
                 onReport = ::reportExtraction,
+                onPickText = if (selectedTab.incognito) null else ::startPicking,
+                onForgetPick = {
+                    settings.setReaderSelector(current.url, null)
+                    openReader()
+                }.takeIf { settings.readerSelectorFor(current.url) != null },
                 onClose = { url, text ->
                     val view = tabs.selected.webView
                     if (view != null && normalizeUrl(view.url.orEmpty()) == normalizeUrl(url)) {
@@ -574,10 +624,11 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     BackHandler(enabled = showAbout) { showAbout = false }
     BackHandler(enabled = showTabs) { showTabs = false }
     BackHandler(enabled = finding && !onHome) { finding = false }
+    BackHandler(enabled = picking && !onHome) { picking = false }
 }
 
 /**
- * Find in page and Report a Reader problem (on a page only), Back up, Restore, Search engine,
+ * Find in page, Show Reader the chapter text and Report a Reader problem (on a page only), Back up, Restore, Search engine,
  * Send feedback and About, behind the three-dot button.
  */
 @Composable
@@ -589,6 +640,7 @@ private fun MoreMenu(
     modifier: Modifier = Modifier,
     onFind: (() -> Unit)? = null,
     onReportReader: (() -> Unit)? = null,
+    onPickText: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -675,6 +727,15 @@ private fun MoreMenu(
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 },
             )
+            if (onPickText != null) {
+                DropdownMenuItem(
+                    text = { Text("Show Reader the chapter text") },
+                    onClick = {
+                        showMenu = false
+                        onPickText()
+                    },
+                )
+            }
             if (onReportReader != null) {
                 DropdownMenuItem(
                     text = { Text("Report a Reader problem") },
@@ -762,3 +823,22 @@ private const val RETRY_DELAY_MS = 500L
 /** WebView's user agent without the "; wv" and "Version/4.0" marks that tell sites it is an in-app browser. */
 internal fun chromeUserAgent(webViewAgent: String): String =
     webViewAgent.replace("; wv)", ")").replace(" Version/4.0", "")
+
+/** Over the page while picking: a note on what to do, and the next tap goes to [onPick] as fractions of the page's size. */
+@Composable
+private fun PickOverlay(onPick: (x: Float, y: Float) -> Unit, onCancel: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures { onPick(it.x / size.width, it.y / size.height) }
+            },
+    ) {
+        Surface(tonalElevation = 3.dp, shadowElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Tap a paragraph of the chapter text.", Modifier.weight(1f))
+                TextButton(onClick = onCancel) { Text("Cancel") }
+            }
+        }
+    }
+}

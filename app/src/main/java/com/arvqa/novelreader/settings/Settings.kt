@@ -135,6 +135,18 @@ class Settings(context: Context) {
         prefs.edit().putString(SITE_MODES, formatSiteModes(siteModes)).apply()
     }
 
+    private var siteSelectors by mutableStateOf(parseSiteSelectors(prefs.getString(SITE_SELECTORS, "").orEmpty()))
+
+    /** Where Reader Mode finds the chapter text on [url]'s site, as the reader picked it, or null. */
+    fun readerSelectorFor(url: String): String? = siteKey(url)?.let { siteSelectors[it] }
+
+    /** Saves the [selector] picked for [url]'s site; null forgets it. */
+    fun setReaderSelector(url: String, selector: String?) {
+        val key = siteKey(url) ?: return
+        siteSelectors = if (selector == null) siteSelectors - key else siteSelectors + (key to selector)
+        prefs.edit().putString(SITE_SELECTORS, formatSiteSelectors(siteSelectors)).apply()
+    }
+
     /** The settings, for a backup. */
     fun toJson(): JSONObject = JSONObject()
         .put(FONT, font.name)
@@ -147,8 +159,9 @@ class Settings(context: Context) {
         .put(HISTORY_ENABLED, historyEnabled)
         .put(SEARCH_ENGINE, searchEngine.name)
         .put(SITE_MODES, formatSiteModes(siteModes))
+        .put(SITE_SELECTORS, formatSiteSelectors(siteSelectors))
 
-    /** Takes the settings from a backup, keeping the current value of any it lacks; site modes are added. */
+    /** Takes the settings from a backup, keeping the current value of any it lacks; site modes and Reader picks are added. */
     fun restore(json: JSONObject) {
         font = enumOr(json.optString(FONT), font)
         fontSizeSp = json.optInt(FONT_SIZE, fontSizeSp)
@@ -161,6 +174,8 @@ class Settings(context: Context) {
         searchEngine = enumOr(json.optString(SEARCH_ENGINE), searchEngine)
         siteModes = siteModes + parseSiteModes(json.optString(SITE_MODES))
         prefs.edit().putString(SITE_MODES, formatSiteModes(siteModes)).apply()
+        siteSelectors = siteSelectors + parseSiteSelectors(json.optString(SITE_SELECTORS))
+        prefs.edit().putString(SITE_SELECTORS, formatSiteSelectors(siteSelectors)).apply()
     }
 
     private companion object {
@@ -172,6 +187,7 @@ class Settings(context: Context) {
         const val AUTO_CONTINUE = "auto_continue"
         const val KEEP_SCREEN_ON = "keep_screen_on"
         const val SITE_MODES = "site_modes"
+        const val SITE_SELECTORS = "site_reader_selectors"
         const val HISTORY_ENABLED = "history_enabled"
         const val SEARCH_ENGINE = "search_engine"
     }
@@ -190,3 +206,14 @@ internal fun parseSiteModes(text: String): Map<String, BrowseMode> =
 
 internal fun formatSiteModes(modes: Map<String, BrowseMode>): String =
     modes.entries.joinToString("\n") { "${it.key}=${it.value.name}" }
+
+/** Reads "site=selector" lines, skipping any it does not understand. A selector may hold "=". */
+internal fun parseSiteSelectors(text: String): Map<String, String> =
+    text.lines().mapNotNull { line ->
+        val site = line.substringBefore('=', "")
+        val selector = line.substringAfter('=', "")
+        if (site.isEmpty() || selector.isEmpty()) null else site to selector
+    }.toMap()
+
+internal fun formatSiteSelectors(selectors: Map<String, String>): String =
+    selectors.entries.joinToString("\n") { "${it.key}=${it.value}" }

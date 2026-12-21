@@ -15,12 +15,18 @@ import org.jsoup.select.NodeVisitor
  */
 object ChapterExtractor {
 
-    fun extract(html: String, url: String): ExtractionResult {
+    /**
+     * [siteSelector] is where the reader showed the chapter text is on this site. It comes
+     * first, inside the page's current chapter block when there is one, and the other
+     * rules are used when it finds nothing.
+     */
+    fun extract(html: String, url: String, siteSelector: String? = null): ExtractionResult {
         val doc = Jsoup.parse(html, url)
         doc.select(STRIPPED).remove()
         val blogger = isBlogger(doc, url)
         val block = chapterBlock(doc, url)
-        val content = (if (blogger) doc.selectFirst(".post-body") else null)
+        val content = siteContent(doc, block?.element, siteSelector)
+            ?: (if (blogger) doc.selectFirst(".post-body") else null)
             ?: block?.let { it.element.selectFirst(".chapter-body") ?: it.element }
             ?: densestElement(doc)
             ?: return ExtractionResult.Failed("No chapter text found on this page")
@@ -59,11 +65,12 @@ object ChapterExtractor {
      * result, whether it found chapter links, and the five elements holding the most text.
      * It names elements by tag, id and classes only, so no page text goes in a report.
      */
-    fun outline(html: String, url: String): String {
-        val result = extract(html, url)
+    fun outline(html: String, url: String, siteSelector: String? = null): String {
+        val result = extract(html, url, siteSelector)
         val doc = Jsoup.parse(html, url)
         doc.select(STRIPPED).remove()
         val rule = when {
+            siteContent(doc, chapterBlock(doc, url)?.element, siteSelector) != null -> "Site pick ($siteSelector)"
             isBlogger(doc, url) && doc.selectFirst(".post-body") != null -> "Blogger"
             chapterBlock(doc, url) != null -> "Chapter block"
             else -> "Densest element"
@@ -80,6 +87,13 @@ object ChapterExtractor {
             appendLine("Elements with the most text (score):")
             candidates.forEach { (el, score) -> appendLine("- ${path(el)} ($score)") }
         }.trimEnd()
+    }
+
+    /** The element [selector] finds, in [block] first, or null; a selector Jsoup can't read finds nothing. */
+    private fun siteContent(doc: Document, block: Element?, selector: String?): Element? {
+        if (selector.isNullOrBlank()) return null
+        return runCatching { block?.selectFirst(selector) ?: doc.selectFirst(selector) }.getOrNull()
+            ?.takeIf { it.text().isNotBlank() }
     }
 
     /** [el] and up to three ancestors as `tag#id.class`, outermost first. */
