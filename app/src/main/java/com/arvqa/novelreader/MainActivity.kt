@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { padding ->
-                    BrowserScreen(app.filterEngine, app.database, Modifier.padding(padding))
+                    BrowserScreen(app.filterEngine, app.database, app.settings, Modifier.padding(padding))
                 }
                 WhatsNewDialog()
             }
