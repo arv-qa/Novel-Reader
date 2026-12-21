@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -164,7 +165,9 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, modifier: 
                     }
                 }
             }
-            Box(Modifier.weight(1f)) {
+            // Clip, because a WebView with no page yet fills its whole canvas, which in Compose
+            // is not limited to its own bounds and hid the address bar above it.
+            Box(Modifier.weight(1f).clipToBounds()) {
                 if (filterEngine == null) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 } else {
