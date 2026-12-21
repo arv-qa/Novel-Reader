@@ -15,6 +15,7 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.arvqa.novelreader.R
+import com.arvqa.novelreader.feedback.SessionLog
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -28,6 +29,7 @@ class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context,
         val (release, etag) = try {
             latestRelease(prefs.getString("etag", null))
         } catch (e: IOException) {
+            SessionLog.log("Update check failed: ${e.javaClass.simpleName}: ${e.message}")
             null
         } ?: return Result.success() // Unchanged since the last check, or offline: try again tomorrow.
         val current = applicationContext.packageManager

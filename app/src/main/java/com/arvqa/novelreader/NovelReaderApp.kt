@@ -8,6 +8,7 @@ import androidx.room.Room
 import com.arvqa.novelreader.adblock.AdblockRustEngine
 import com.arvqa.novelreader.adblock.FilterEngine
 import com.arvqa.novelreader.data.AppDatabase
+import com.arvqa.novelreader.feedback.SessionLog
 import com.arvqa.novelreader.settings.Settings
 import com.arvqa.novelreader.update.UpdateWorker
 import java.io.File
@@ -24,6 +25,7 @@ class NovelReaderApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        SessionLog.log("App started")
         thread(name = "filter-engine") { filterEngine = loadFilterEngine() }
         UpdateWorker.schedule(this)
     }

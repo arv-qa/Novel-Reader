@@ -67,6 +67,7 @@ import com.arvqa.novelreader.data.normalizeUrl
 import com.arvqa.novelreader.extract.Chapter
 import com.arvqa.novelreader.extract.ChapterExtractor
 import com.arvqa.novelreader.extract.ExtractionResult
+import com.arvqa.novelreader.feedback.SessionLog
 import com.arvqa.novelreader.feedback.feedbackUrl
 import com.arvqa.novelreader.about.AboutScreen
 import com.arvqa.novelreader.backup.exportBackup
@@ -211,6 +212,8 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                 }
                 // For diagnosing a site with adb logcat: which result, and what the Reader got.
                 Log.i("Reader", "${result::class.simpleName} $url: ${extracted?.blocks?.size ?: 0} blocks, prev ${extracted?.prevUrl}, next ${extracted?.nextUrl}")
+                val reason = (result as? ExtractionResult.LowConfidence)?.reason ?: (result as? ExtractionResult.Failed)?.reason
+                SessionLog.log("Reader: ${result::class.simpleName}, ${extracted?.blocks?.size ?: 0} blocks, next ${extracted?.nextUrl != null}${reason?.let { ", $it" }.orEmpty()}")
                 startParagraph = extracted?.let { progress.get(normalizeUrl(it.url))?.paragraphIndex } ?: 0
                 loadingChapter = false
                 chapter = extracted
@@ -221,6 +224,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     /** Switches the selected tab to [selected], or opens Reader Mode over it. */
     fun selectMode(selected: BrowseMode) {
         val tab = tabs.selected
+        SessionLog.log("Mode: $selected")
         // An incognito tab leaves no trace, so its choice is not kept for the site.
         if (!tab.incognito) settings.rememberMode(tab.url, selected)
         if (selected == BrowseMode.Reader) {
@@ -250,6 +254,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
             }
             pageClient.filtering = tab.mode == BrowseMode.Clean
             pageClient.onPageFinished = {
+                SessionLog.log("Page loaded in ${tab.mode}")
                 tab.title = title
                 val reading = tab.readAfterLoad || (tab === tabs.selected && chapter != null)
                 if (settings.historyEnabled && !tab.incognito && tab.url.startsWith("http")) {
@@ -266,7 +271,10 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     if (tab === tabs.selected) openReader(retries = LOAD_RETRIES)
                 }
             }
-            pageClient.onPageError = { tab.pageError = it }
+            pageClient.onPageError = {
+                if (it != null) SessionLog.log("Page error: ${it.title} (${it.detail})")
+                tab.pageError = it
+            }
             webViewClient = pageClient
             webChromeClient = PopupChromeClient { pageClient.filtering }.apply {
                 if (!tab.incognito) onIcon = recentSites::saveIcon
@@ -562,6 +570,7 @@ private fun MoreMenu(
                 }
                 toast("Backup saved")
             } catch (e: Exception) {
+                SessionLog.log("Backup failed: ${e.javaClass.simpleName}: ${e.message}")
                 toast("Couldn't save the backup: ${e.message}")
             }
         }
@@ -576,8 +585,10 @@ private fun MoreMenu(
                 importBackup(database, settings, text)
                 toast("Backup restored")
             } catch (e: IllegalArgumentException) {
+                SessionLog.log("Restore refused: ${e.message}")
                 toast(e.message.orEmpty())
             } catch (e: Exception) {
+                SessionLog.log("Restore failed: ${e.javaClass.simpleName}: ${e.message}")
                 toast("Couldn't read the backup: ${e.message}")
             }
         }
@@ -622,7 +633,7 @@ private fun MoreMenu(
                 onClick = {
                     showMenu = false
                     val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-                    val url = feedbackUrl(version, Build.VERSION.RELEASE, "${Build.MANUFACTURER} ${Build.MODEL}", pageUrl)
+                    val url = feedbackUrl(version, Build.VERSION.RELEASE, "${Build.MANUFACTURER} ${Build.MODEL}", pageUrl, SessionLog.lines())
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 },
             )

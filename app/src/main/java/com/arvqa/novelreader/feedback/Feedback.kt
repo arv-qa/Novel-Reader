@@ -4,12 +4,16 @@ import java.net.URLEncoder
 
 private const val NEW_ISSUE = "https://github.com/arv-qa/Novel-Reader/issues/new"
 
+/** GitHub refuses much longer new-issue links, so the log keeps only its newest lines that fit. */
+internal const val MAX_URL_LENGTH = 7500
+
 /**
  * GitHub's new-issue form with the details filled in. The reader signs in to GitHub
- * there and attaches screenshots with the form's own file picker.
+ * there and attaches screenshots with the form's own file picker. [log] is this session's
+ * [SessionLog], folded away at the end; a link can't carry a file, so it goes in the text.
  */
-fun feedbackUrl(appVersion: String, androidVersion: String, device: String, pageUrl: String): String {
-    val body = """
+fun feedbackUrl(appVersion: String, androidVersion: String, device: String, pageUrl: String, log: List<String>): String {
+    val form = """
         |**What happened, or what would you like?**
         |
         |
@@ -20,7 +24,14 @@ fun feedbackUrl(appVersion: String, androidVersion: String, device: String, page
         |App $appVersion · Android $androidVersion · $device
         |Page: ${pageUrl.ifEmpty { "none" }}
     """.trimMargin()
-    return "$NEW_ISSUE?title=${encode("Feedback: ")}&body=${encode(body)}"
+    var lines = log
+    while (true) {
+        val body = if (lines.isEmpty()) form else form + "\n\n<details><summary>Session log</summary>\n\n```\n" +
+            lines.joinToString("\n") + "\n```\n</details>"
+        val url = "$NEW_ISSUE?title=${encode("Feedback: ")}&body=${encode(body)}"
+        if (url.length <= MAX_URL_LENGTH || lines.isEmpty()) return url
+        lines = lines.drop(maxOf(1, lines.size / 10))
+    }
 }
 
 private fun encode(text: String) = URLEncoder.encode(text, "UTF-8")
