@@ -8,6 +8,7 @@ import androidx.room.Room
 import com.arvqa.novelreader.adblock.AdblockRustEngine
 import com.arvqa.novelreader.adblock.FilterEngine
 import com.arvqa.novelreader.data.AppDatabase
+import com.arvqa.novelreader.update.UpdateWorker
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -21,6 +22,7 @@ class NovelReaderApp : Application() {
     override fun onCreate() {
         super.onCreate()
         thread(name = "filter-engine") { filterEngine = loadFilterEngine() }
+        UpdateWorker.schedule(this)
     }
 
     /** Loads the compiled engine from disk, compiling the bundled lists first after an install or update. */
