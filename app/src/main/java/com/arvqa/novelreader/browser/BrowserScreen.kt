@@ -157,7 +157,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
         val topGap by animateDpAsState(if (onHome) maxHeight * 0.3f else 0.dp)
         Column {
             Spacer(Modifier.height(topGap))
-            Row(Modifier.padding(start = if (onHome) 0.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(horizontal = if (onHome) 0.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!onHome) {
                     IconButton(onClick = {
                         onHome = true
@@ -175,8 +175,13 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { load(toUrl(address, settings.searchEngine)) }),
-                    modifier = Modifier.fillMaxWidth().padding(start = if (onHome) 12.dp else 0.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+                    modifier = Modifier.weight(1f).padding(horizontal = if (onHome) 12.dp else 0.dp, vertical = 8.dp),
                 )
+                if (!onHome) {
+                    IconButton(onClick = { webView?.reload() }) {
+                        Icon(painterResource(R.drawable.ic_refresh), contentDescription = "Refresh")
+                    }
+                }
             }
             if (!onHome) {
                 Row(
