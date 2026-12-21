@@ -21,6 +21,12 @@ fun reportLines(report: Report): List<String> = buildList {
     }
     if (report.discovered > 0) {
         add("${report.discovered} chapters found on ${report.pages} list ${if (report.pages == 1) "page" else "pages"}.")
+        if (report.inferred > 0) {
+            add(
+                "The page shows ${report.discovered - report.inferred} of them. The other ${report.inferred} are worked out from the chapter " +
+                    "numbering and the page's count of chapters.",
+            )
+        }
         add("${report.samples.size} tested: ${report.passed} read, ${report.failed} failed.")
         add("${report.untested} not tested. Each one is checked when it downloads.")
     }

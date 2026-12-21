@@ -138,4 +138,42 @@ class ChapterIndexTest {
         site.put(index, "<html><body>Slow down</body></html>", status = 429)
         assertEquals(ChapterError.RateLimited, discover(index, site.load).problem)
     }
+
+    // Like novtales: the page shows the first 12 chapters, says how many there are, and draws the rest with script.
+    @Test
+    fun aListThatShowsOnlyItsFirstChaptersIsFilledInFromTheNumberingAndThePagesCount() {
+        site.put(index, indexHtml(1..12, "<p>Page 1 of 75 · 897 chapters</p><button>Next</button>"))
+        val found = discover(index, site.load)
+        assertEquals((1..897).map(::chapterUrl), found.chapters.map { it.url })
+        assertEquals("Chapter 12", found.chapters[11].title)
+        assertEquals("Chapter 897", found.chapters.last().title)
+        assertEquals(885, found.inferred)
+    }
+
+    // Like wtr-lab: only a Start Reading button, and "Chapters" with the count beside it.
+    @Test
+    fun aPageWithOnlyAStartReadingButtonIsFilledInFromItsCount() {
+        val html = "<html><body><h1>Tomb</h1><a href='/lantern/chapter-1'>Start Reading</a>" +
+            "<span>Chapters</span><span>598</span><a href='/about'>About</a></body></html>"
+        val page = ChapterIndex.read(html, index)
+        assertEquals((1..598).map(::chapterUrl), page.chapters.map { it.url })
+        assertEquals(598, page.inferred)
+        assertEquals("Chapter 1", page.chapters[0].title)
+    }
+
+    @Test
+    fun nothingIsFilledInWithoutACountOrWhenTheNumberingHasAGapOrNamesInIt() {
+        assertEquals(12, ChapterIndex.read(indexHtml(1..12), index).chapters.size)
+        assertEquals(11, ChapterIndex.read(indexHtml((1..12) - 5, "<p>897 chapters</p>"), index).chapters.size)
+        val named = indexHtml(1..5, "<p>897 chapters</p>").replace("/lantern/chapter-3'", "/lantern/chapter-3-the-gate'")
+        assertEquals(5, ChapterIndex.read(named, index).chapters.size)
+        assertEquals(0, ChapterIndex.read(indexHtml(1..12, "<p>12 chapters</p>"), index).inferred)
+    }
+
+    @Test
+    fun aListWithANextPageIsReadPageByPageNotFilledIn() {
+        val page = ChapterIndex.read(indexHtml(1..10, "<p>897 chapters</p><a href='/lantern?page=2'>Next</a>"), index)
+        assertEquals(10, page.chapters.size)
+        assertEquals(0, page.inferred)
+    }
 }
