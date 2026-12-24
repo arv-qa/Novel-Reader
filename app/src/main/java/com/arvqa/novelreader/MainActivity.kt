@@ -24,6 +24,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -32,9 +35,13 @@ import androidx.fragment.app.FragmentActivity
 import com.arvqa.novelreader.books.BooksScreen
 import com.arvqa.novelreader.books.dropRestoredBookPages
 import com.arvqa.novelreader.browser.BrowserScreen
+import com.arvqa.novelreader.home.WelcomeScreen
 import com.arvqa.novelreader.update.WhatsNewDialog
 
 class MainActivity : FragmentActivity() {
+    /** The welcome screen is up, asking for the browser or Books. */
+    private var welcome by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         dropRestoredBookPages(supportFragmentManager) { super.onCreate(savedInstanceState) }
         enableEdgeToEdge()
@@ -48,7 +55,8 @@ class MainActivity : FragmentActivity() {
         }
         // Here, not when the app's process starts, because only an app on screen may start a download.
         app.downloads.resumeOnOpen()
-        if (savedInstanceState == null) openBookFrom(intent)
+        // Not when Android brings a closed app back as it was, or when it opens for a book.
+        if (savedInstanceState == null) welcome = !openBookFrom(intent)
         setContent {
             // Full screen hides the phone's bars; a swipe from the edge shows them for a moment.
             LaunchedEffect(app.settings.fullScreen) {
@@ -58,7 +66,7 @@ class MainActivity : FragmentActivity() {
             }
             MaterialTheme {
                 // The camera cutout counts too, so the page stays clear of it when the status bar is hidden.
-                Scaffold(modifier = Modifier.fillMaxSize(), contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)) { padding ->
+                Scaffold(modifier = Modifier.fillMaxSize().then(if (welcome) BEHIND_WELCOME else Modifier), contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)) { padding ->
                     var link by rememberSaveable { mutableStateOf<String?>(null) }
                     // The browser stays underneath Books, so its tabs are as they were on return.
                     BrowserScreen(
@@ -87,28 +95,48 @@ class MainActivity : FragmentActivity() {
                         )
                     }
                 }
-                WhatsNewDialog()
+                if (welcome) {
+                    val open = { books: Boolean ->
+                        app.settings.inBooks = books
+                        welcome = false
+                    }
+                    WelcomeScreen(
+                        blurred = CAN_BLUR,
+                        onBrowser = { open(false) },
+                        onBooks = { open(true) },
+                        onLeave = { moveTaskToBack(true) },
+                    )
+                } else {
+                    WhatsNewDialog()
+                }
             }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        openBookFrom(intent)
+        if (openBookFrom(intent)) welcome = false
     }
 
-    /** Adds and opens the EPUB that another app opened or shared with this one, if [intent] is about one. */
-    private fun openBookFrom(intent: Intent) {
+    /** Adds and opens the EPUB that another app opened or shared with this one, if [intent] is about one, and says whether it was. */
+    private fun openBookFrom(intent: Intent): Boolean {
         // Reopening the app from the recent apps repeats the intent that first started it.
-        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return false
         val file = when (intent.action) {
             Intent.ACTION_VIEW -> intent.data
             Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
             else -> null
         }
-        if (file?.scheme != ContentResolver.SCHEME_CONTENT) return
+        if (file?.scheme != ContentResolver.SCHEME_CONTENT) return false
         val app = application as NovelReaderApp
         app.settings.inBooks = true
         app.books.add(listOf(file), open = true)
+        return true
     }
 }
+
+/** Compose blurs only on Android 12 and later; before that the welcome screen fades the app more. */
+private val CAN_BLUR = Build.VERSION.SDK_INT >= 31
+
+/** The app behind the welcome screen: blurred, and skipped by screen readers. */
+private val BEHIND_WELCOME = Modifier.blur(9.dp).clearAndSetSemantics {}
