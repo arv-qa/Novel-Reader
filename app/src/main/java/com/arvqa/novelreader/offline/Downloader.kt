@@ -3,6 +3,7 @@ package com.arvqa.novelreader.offline
 import com.arvqa.novelreader.data.ChapterState
 import com.arvqa.novelreader.data.DownloadIntent
 import com.arvqa.novelreader.data.OfflineDao
+import com.arvqa.novelreader.feedback.SessionLog
 import java.io.IOException
 
 /** Why a download stopped by itself. The reader puts it right, then resumes. */
@@ -75,10 +76,12 @@ class Downloader(
                         dao.updateChapter(chapter)
                         return pause(id, PauseReason.Storage)
                     }
+                    SessionLog.log("Download: chapter ${chapter.listOrder} saved, try ${trying.attempts}")
                     failures = 0
                 }
                 is Fetched.Failed -> {
                     val error = fetched.error
+                    SessionLog.log("Download: chapter ${chapter.listOrder} failed, $error, try ${trying.attempts}")
                     when {
                         // Needs the reader: leave the chapter as it was and stop.
                         error.pause -> {
@@ -105,5 +108,8 @@ class Downloader(
         }
     }
 
-    private fun pause(id: Long, reason: PauseReason) = dao.setIntent(id, DownloadIntent.Paused, reason.name, now())
+    private fun pause(id: Long, reason: PauseReason) {
+        SessionLog.log("Download: paused, $reason")
+        dao.setIntent(id, DownloadIntent.Paused, reason.name, now())
+    }
 }

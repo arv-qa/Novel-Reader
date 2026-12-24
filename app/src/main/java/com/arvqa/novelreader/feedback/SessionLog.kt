@@ -1,28 +1,87 @@
 package com.arvqa.novelreader.feedback
 
+import java.io.File
+import java.io.IOException
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
- * What happened in this run of the app, for a feedback report. It lives only in memory,
- * so it is gone when the app's process ends, and nothing writes it to disk or logcat.
- * Feedback goes to a public GitHub issue, so every line is scrubbed of addresses,
- * emails, secrets and long numbers before it is kept. Never pass page titles or text.
+ * What the app did, to find out what went wrong. This run's newest lines are kept in memory
+ * for a feedback report, and with [keepIn] every line also goes, in more detail, to a file for
+ * the day. The file is deleted when the day is over.
+ *
+ * Feedback goes to a public GitHub issue and the file can be shared, so every line is
+ * scrubbed of addresses, emails, secrets and long numbers before it is kept. Never pass page
+ * titles or text, or anything done in an incognito tab.
  */
 object SessionLog {
     private const val MAX_LINES = 300
+    private const val MAX_FILE_BYTES = 5L * 1024 * 1024
     private val buffer = ArrayDeque<String>()
 
-    fun log(message: String) {
-        val line = "${LocalTime.now().truncatedTo(ChronoUnit.SECONDS)} ${scrub(message)}"
+    /** Writes the file, one line after another, so logging never makes the app wait. */
+    private val writer = Executors.newSingleThreadExecutor { Thread(it, "log").apply { isDaemon = true } }
+
+    /** Only the [writer] uses it. */
+    private var dir: File? = null
+
+    /** Keeps a file for each day in the folder that [find] gives, and deletes those of earlier days. */
+    fun keepIn(find: () -> File) {
+        writer.execute { dir = find().also { deleteEarlier(it, LocalDate.now()) } }
+    }
+
+    /** Keeps [message], and in the file also where [error] came from. */
+    fun log(message: String, error: Throwable? = null) {
+        val day = LocalDate.now()
+        val time = LocalTime.now().truncatedTo(ChronoUnit.MILLIS)
+        val text = scrub(message)
         synchronized(buffer) {
             if (buffer.size == MAX_LINES) buffer.removeFirst()
-            buffer.addLast(line)
+            buffer.addLast("${time.truncatedTo(ChronoUnit.SECONDS)} $text")
         }
+        val entry = "$time [${Thread.currentThread().name}] $text\n" + error?.let(::describe).orEmpty()
+        writer.execute { write(day, entry) }
+    }
+
+    /** Waits a moment for the lines so far to reach the file, as the app is about to close. */
+    fun flush() {
+        runCatching { writer.submit {}.get(2, TimeUnit.SECONDS) }
     }
 
     /** This run's lines, oldest first. */
     fun lines(): List<String> = synchronized(buffer) { buffer.toList() }
+
+    private fun write(day: LocalDate, entry: String) {
+        val dir = dir ?: return
+        val file = File(dir, fileName(day))
+        try {
+            if (!file.exists()) deleteEarlier(dir, day)
+            // Something is repeating itself: start over rather than fill the phone.
+            if (file.length() > MAX_FILE_BYTES) file.delete()
+            file.appendText(entry)
+        } catch (e: IOException) {
+            // Storage is full or the folder is gone. The app goes on without the file.
+        }
+    }
+
+    private fun deleteEarlier(dir: File, today: LocalDate) {
+        dir.listFiles().orEmpty().filter { it.name.endsWith(".log") && it.name != fileName(today) }.forEach { it.delete() }
+    }
+
+    private fun fileName(day: LocalDate) = "novelreader-$day.log"
+}
+
+/** [error] and its causes with their stack traces. Only the messages are scrubbed, so the code's names stay. */
+internal fun describe(error: Throwable): String = buildString {
+    generateSequence(error) { it.cause }.take(5).forEachIndexed { i, e ->
+        append(if (i == 0) "    " else "    Caused by: ").append(e.javaClass.name)
+        e.message?.let { append(": ").append(scrub(it)) }
+        append('\n')
+        e.stackTrace.take(60).forEach { append("        at ").append(it).append('\n') }
+    }
 }
 
 private val SCRUBBERS = listOf(

@@ -1,10 +1,18 @@
 package com.arvqa.novelreader.feedback
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.time.LocalDate
 
 class SessionLogTest {
+    @get:Rule
+    val temp = TemporaryFolder()
+
     @Test
     fun removesAddressesWithOrWithoutScheme() {
         assertEquals("Opened [url] then [url]", scrub("Opened https://wtr-lab.com/en/novel/1?token=x then www.royalroad.com/fiction/2"))
@@ -32,5 +40,23 @@ class SessionLogTest {
         val lines = SessionLog.lines()
         assertEquals(300, lines.size)
         assertTrue(lines.last().endsWith("line 309 [url]"))
+    }
+
+    @Test
+    fun keepsOnlyTodaysFileWithScrubbedMessagesAndWholeTraces() {
+        val yesterday = File(temp.root, "novelreader-${LocalDate.now().minusDays(1)}.log").apply { writeText("old") }
+        val other = File(temp.root, "notes.txt").apply { writeText("mine") }
+        SessionLog.keepIn { temp.root }
+        SessionLog.log("Failed", IllegalStateException("no page at https://site.example/a", RuntimeException("token=abc")))
+        SessionLog.flush()
+
+        assertFalse(yesterday.exists())
+        assertTrue(other.exists())
+        val text = File(temp.root, "novelreader-${LocalDate.now()}.log").readText()
+        assertTrue(text, "java.lang.IllegalStateException: no page at [url]" in text)
+        assertTrue(text, "Caused by: java.lang.RuntimeException: token=[redacted]" in text)
+        assertTrue(text, "at com.arvqa.novelreader.feedback.SessionLogTest." in text)
+        assertFalse(text, "site.example" in text)
+        assertFalse("The trace stays out of public feedback", SessionLog.lines().last().contains("\n"))
     }
 }
