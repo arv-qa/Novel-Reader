@@ -52,6 +52,11 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions {
+        // Unit tests run without Android, and Readium's themes ask it for colours as they load.
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 // Exported schemas are checked in, so later versions can AutoMigrate from them.
