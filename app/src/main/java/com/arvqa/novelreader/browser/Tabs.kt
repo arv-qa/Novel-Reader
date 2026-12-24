@@ -24,6 +24,9 @@ class Tab(url: String = "", val incognito: Boolean = false) {
     var client: CleanWebViewClient? = null
     var savedState: Bundle? = null
 
+    /** The ad-hiding script, while the tab is in Clean Web; see [applyCosmeticScript]. */
+    var cosmeticScript: ScriptHandler? = null
+
     /** Shows pages as a computer gets them; see [applyDesktopSite]. */
     var desktop by mutableStateOf(false)
     var desktopScript: ScriptHandler? = null

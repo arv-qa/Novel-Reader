@@ -90,13 +90,14 @@ fun LibraryScreen(
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     fun status(novel: ChapterProgress) = statusOf[novel.siteDomain to novel.novelTitle.orEmpty()] ?: ReadingStatus.Reading
+    val words = searchWords(query)
     val novels = allNovels.filter {
-        matches(query, it.novelTitle, it.chapterTitle, it.chapterUrl) && (statusFilter == null || status(it) == statusFilter)
+        matches(words, it.novelTitle, it.chapterTitle, it.chapterUrl) && (statusFilter == null || status(it) == statusFilter)
     }
-    val bookmarks = allBookmarks.filter { matches(query, it.title, it.url) }
-    val history = allHistory.filter { matches(query, it.title, it.url) }
-    val downloads = allDownloads.filter { matches(query, it.novel.title, it.novel.indexUrl) }
-    val offlineNovels = offline.filter { matches(query, it.novelTitle, it.chapterTitle, it.url) }
+    val bookmarks = allBookmarks.filter { matches(words, it.title, it.url) }
+    val history = allHistory.filter { matches(words, it.title, it.url) }
+    val downloads = allDownloads.filter { matches(words, it.novel.title, it.novel.indexUrl) }
+    val offlineNovels = offline.filter { matches(words, it.novelTitle, it.chapterTitle, it.url) }
         .groupBy { it.novelTitle ?: Uri.parse(it.url).host.orEmpty() }
     val scope = rememberCoroutineScope()
 
@@ -285,11 +286,12 @@ fun LibraryScreen(
     }
 }
 
-/** Whether any of [fields] contains every word of [query], ignoring case. A blank query matches all. */
-internal fun matches(query: String, vararg fields: String?): Boolean {
-    val words = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    return words.all { word -> fields.any { it?.contains(word, ignoreCase = true) == true } }
-}
+/** The words of a search. Split once per search, not once per entry, as History can hold thousands. */
+internal fun searchWords(query: String): List<String> = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+
+/** Whether each of [words] is in any of [fields], ignoring case. No words match all. */
+internal fun matches(words: List<String>, vararg fields: String?): Boolean =
+    words.all { word -> fields.any { it?.contains(word, ignoreCase = true) == true } }
 
 /** A novel's [status], which opens a menu to change it. */
 @Composable
