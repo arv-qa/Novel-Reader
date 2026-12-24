@@ -8,19 +8,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Hides the filter lists' ad elements on every page. A script that runs before the
+ * Hides the filter lists' ad elements in Clean Web. A script that runs before the
  * page's own scripts asks for the page's CSS over a message channel and adds it as a
  * style sheet, which also hides elements the page inserts later. It then sends the
  * class and id names it sees, as the page builds, for the lists' generic rules.
  * Without WebView support for both features, pages get network blocking only.
- * Pages get no CSS while [enabled] returns false.
+ * Pages get no CSS while [enabled] returns false. [applyCosmeticScript] adds the script.
  */
 fun installCosmeticFilter(webView: WebView, filter: FilterEngine, enabled: () -> Boolean) {
-    if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) ||
-        !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
-    ) return
-    val allOrigins = setOf("*")
-    WebViewCompat.addWebMessageListener(webView, "nrCosmetic", allOrigins) { _, message, _, _, reply ->
+    if (!cosmeticSupported()) return
+    WebViewCompat.addWebMessageListener(webView, "nrCosmetic", setOf("*")) { _, message, _, _, reply ->
         if (!enabled()) return@addWebMessageListener
         // A message that isn't the script's is ignored.
         val css = runCatching {
@@ -34,8 +31,23 @@ fun installCosmeticFilter(webView: WebView, filter: FilterEngine, enabled: () ->
         }.getOrDefault("")
         if (css.isNotEmpty()) reply.postMessage(css)
     }
-    WebViewCompat.addDocumentStartJavaScript(webView, COSMETIC_SCRIPT, allOrigins)
 }
+
+/**
+ * Runs the script of [installCosmeticFilter] on [tab]'s pages in Clean Web only, as watching
+ * a page as it builds slows it down. Takes effect on the next page load.
+ */
+fun applyCosmeticScript(webView: WebView, tab: Tab) {
+    tab.cosmeticScript?.remove()
+    tab.cosmeticScript = null
+    if (tab.mode == BrowseMode.Clean && cosmeticSupported()) {
+        tab.cosmeticScript = WebViewCompat.addDocumentStartJavaScript(webView, COSMETIC_SCRIPT, setOf("*"))
+    }
+}
+
+private fun cosmeticSupported(): Boolean =
+    WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) &&
+        WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
 
 private fun JSONArray.strings(): List<String> = List(length()) { getString(it) }
 

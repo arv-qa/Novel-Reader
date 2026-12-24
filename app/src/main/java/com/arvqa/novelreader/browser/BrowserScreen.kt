@@ -164,6 +164,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
         finding = false
         tab.mode = settings.modeFor(url)
         tab.client?.filtering = tab.mode == BrowseMode.Clean
+        tab.webView?.let { applyCosmeticScript(it, tab) }
         tab.client?.userNavigated()
         tab.webView?.loadUrl(url)
     }
@@ -358,7 +359,10 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
         } else if (selected != tab.mode) {
             tab.mode = selected
             tab.client?.filtering = selected == BrowseMode.Clean
-            tab.webView?.reload()
+            tab.webView?.let {
+                applyCosmeticScript(it, tab)
+                it.reload()
+            }
         }
     }
 
@@ -429,6 +433,8 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                 if (!tab.incognito) onIcon = recentSites::saveIcon
             }
             installCosmeticFilter(this, filterEngine) { pageClient.filtering }
+            tab.cosmeticScript = null // It belonged to the tab's last WebView, if it had one.
+            applyCosmeticScript(this, tab)
             setOnLongClickListener {
                 val hit = hitTestResult
                 if (hit.type != WebView.HitTestResult.SRC_ANCHOR_TYPE || hit.extra == null) return@setOnLongClickListener false
