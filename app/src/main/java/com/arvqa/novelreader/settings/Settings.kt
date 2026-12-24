@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import com.arvqa.novelreader.books.BookSort
+import com.arvqa.novelreader.books.BookStyle
 import com.arvqa.novelreader.browser.BrowseMode
 import com.arvqa.novelreader.home.siteKey
 import org.json.JSONObject
@@ -111,6 +112,16 @@ class Settings(context: Context) {
         set(value) {
             pageTurnState = value
             prefs.edit().putString(PAGE_TURN, value.name).apply()
+        }
+
+    private var bookStyleState by mutableStateOf(
+        prefs.getString(BOOK_STYLE, null)?.let { runCatching { BookStyle.from(JSONObject(it)) }.getOrNull() } ?: BookStyle(),
+    )
+    var bookStyle: BookStyle
+        get() = bookStyleState
+        set(value) {
+            bookStyleState = value
+            prefs.edit().putString(BOOK_STYLE, value.toJson().toString()).apply()
         }
 
     private var bookSortState by mutableStateOf(enumOr(prefs.getString(BOOK_SORT, null), BookSort.LastRead))
@@ -217,6 +228,7 @@ class Settings(context: Context) {
         .put(AUTO_CONTINUE, autoContinue)
         .put(KEEP_SCREEN_ON, keepScreenOn)
         .put(PAGE_TURN, pageTurn.name)
+        .put(BOOK_STYLE, bookStyle.toJson())
         .put(BOOK_SORT, bookSort.name)
         .put(BOOKS_AS_LIST, booksAsList)
         .put(FULL_SCREEN, fullScreen)
@@ -236,6 +248,7 @@ class Settings(context: Context) {
         autoContinue = json.optBoolean(AUTO_CONTINUE, autoContinue)
         keepScreenOn = json.optBoolean(KEEP_SCREEN_ON, keepScreenOn)
         pageTurn = enumOr(json.optString(PAGE_TURN), pageTurn)
+        json.optJSONObject(BOOK_STYLE)?.let { bookStyle = BookStyle.from(it) }
         bookSort = enumOr(json.optString(BOOK_SORT), bookSort)
         booksAsList = json.optBoolean(BOOKS_AS_LIST, booksAsList)
         fullScreen = json.optBoolean(FULL_SCREEN, fullScreen)
@@ -257,6 +270,7 @@ class Settings(context: Context) {
         const val AUTO_CONTINUE = "auto_continue"
         const val KEEP_SCREEN_ON = "keep_screen_on"
         const val PAGE_TURN = "page_turn"
+        const val BOOK_STYLE = "book_style"
         const val BOOK_SORT = "book_sort"
         const val BOOKS_AS_LIST = "books_as_list"
         const val IN_BOOKS = "in_books"
