@@ -13,7 +13,8 @@ import kotlinx.coroutines.flow.Flow
  * An EPUB in the Books section, read from its file at [uri]. [fingerprint] is the file's
  * SHA-256, which tells the same book when it is added again or has moved. [place] is where
  * the reader stopped, a Readium Locator as JSON, and [percent] how far that is, from 0 to 1.
- * [lastReadAt] is null until the book is opened.
+ * [lastReadAt] is null until the book is opened. [status] is a
+ * [com.arvqa.novelreader.library.ReadingStatus] name, or null until the reader sets one.
  */
 @Entity(tableName = "book", indices = [Index("fingerprint", unique = true)])
 data class Book(
@@ -26,6 +27,7 @@ data class Book(
     val place: String? = null,
     val percent: Float = 0f,
     @ColumnInfo(name = "last_read_at") val lastReadAt: Long? = null,
+    val status: String? = null,
 )
 
 @Dao
@@ -50,6 +52,9 @@ interface BookDao {
 
     @Query("UPDATE book SET place = :place, percent = :percent, last_read_at = :now WHERE id = :id")
     suspend fun savePlace(id: Long, place: String, percent: Float, now: Long)
+
+    @Query("UPDATE book SET status = :status WHERE id = :id")
+    suspend fun setStatus(id: Long, status: String)
 
     @Query("DELETE FROM book WHERE id = :id")
     suspend fun delete(id: Long)

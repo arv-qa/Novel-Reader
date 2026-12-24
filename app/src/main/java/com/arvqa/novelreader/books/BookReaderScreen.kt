@@ -27,6 +27,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -49,6 +50,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentContainerView
 import androidx.fragment.app.FragmentManager
 import com.arvqa.novelreader.R
+import com.arvqa.novelreader.data.BookMark
 import com.arvqa.novelreader.settings.PageTurn
 import com.arvqa.novelreader.settings.Settings
 import kotlin.math.abs
@@ -59,6 +61,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.readium.r2.navigator.DecorableNavigator
+import org.readium.r2.navigator.Decoration
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.input.InputListener
@@ -73,6 +77,8 @@ import org.readium.r2.shared.util.AbsoluteUrl
 
 private const val PAGES_TAG = "book_pages"
 private const val LAYOUT_MS = 400L
+private const val HIGHLIGHTS = "highlights"
+private const val FOUND_COLOR = 0xFFE65100.toInt()
 
 /**
  * Runs [restore], which brings back the activity's Fragments after Android closed the app,
@@ -88,14 +94,16 @@ fun dropRestoredBookPages(fragments: FragmentManager, restore: () -> Unit) {
 /**
  * The pages of [book], turned by a swipe or a tap on the left or right third, the way
  * [settings] says, from [start] or the first page. A tap in the middle shows or hides the
- * controls. [onPlace] is called with each page shown, and [onLink] opens a web link.
+ * controls. Each page shown is saved in the [library] as the place in the book [bookId].
+ * [onLink] opens a web link.
  */
 @Composable
 fun BookReaderScreen(
+    bookId: Long,
     book: Publication,
     start: Locator?,
+    library: BookLibrary,
     settings: Settings,
-    onPlace: (Locator) -> Unit,
     onLink: (String) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
@@ -106,21 +114,44 @@ fun BookReaderScreen(
     val style = settings.bookStyle
     var showBars by remember { mutableStateOf(false) }
     var showContents by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Long?>(null) }
     var showStyle by remember { mutableStateOf(false) }
     // Forgotten once the controls close, as reading goes on from the new place.
     var returnTo by remember(showBars) { mutableStateOf<Locator?>(null) }
+    val contents = remember(book) { contentsOf(book) }
+    fun chapterOf(at: Locator) = contents.getOrNull(currentEntry(contents.map { it.file }, fileOf(book, at.href)))?.title
+    fun mark(at: Locator, text: String, color: Int?) = library.edit {
+        shelf.addMark(BookMark(bookId = bookId, place = at.toJSON().toString(), chapter = chapterOf(at), text = text, color = color, createdAt = System.currentTimeMillis()))
+    }
     val pages = remember(book) {
         BookPages(
             book, start, settings, scope, activity.window,
             onLink = { openLink(it) },
             onMiddleTap = { showBars = !showBars },
             hideControls = { showBars.also { showBars = false } },
+            onHighlight = { at, color -> mark(at, at.text.highlight.orEmpty().trim(), color) },
+            onEditHighlight = { editing = it },
         )
     }
     val place by pages.fragment.currentLocator.collectAsState()
     val positions by produceState(emptyList<Locator>(), book) { value = withContext(Dispatchers.IO) { book.positions() } }
-    val contents = remember(book) { contentsOf(book) }
-    LaunchedEffect(pages) { pages.fragment.currentLocator.collect { if (!pages.isMoving) onPlace(it) } }
+    LaunchedEffect(pages) {
+        pages.fragment.currentLocator.collect { if (!pages.isMoving) library.savePlace(bookId, it, chapterOf(it)) }
+    }
+    val marks by remember(bookId) { library.shelf.marks(bookId) }.collectAsState(emptyList())
+    LaunchedEffect(pages, marks) { pages.fragment.applyDecorations(decorations(marks), HIGHLIGHTS) }
+    val search = remember(book) { BookSearch(book, scope) }
+    // The result last opened, marked on its page until the controls close.
+    var found by remember(showBars) { mutableStateOf<Locator?>(null) }
+    LaunchedEffect(pages, found) {
+        pages.fragment.applyDecorations(listOfNotNull(found?.let { Decoration("found", it, Decoration.Style.Underline(FOUND_COLOR)) }), "search")
+    }
+    // The bookmark on this page, which the button removes.
+    val bookmark = marks.firstOrNull { mark ->
+        val at = if (mark.color == null) placeFrom(mark.place) else null
+        at != null && at.href.isEquivalent(place.href) && isOnPage(at.locations.progression ?: 0.0, place.locations.progression ?: 0.0, pages.pageCount)
+    }
     LaunchedEffect(pages, style) { pages.show(style) }
     Brightness(activity.window, style.brightness)
     val view = LocalView.current
@@ -204,10 +235,16 @@ fun BookReaderScreen(
                 title = book.metadata.title.orEmpty(),
                 place = place,
                 positions = positions,
-                chapterOf = { contents.getOrNull(currentEntry(contents.map { entry -> entry.file }, fileOf(book, it.href)))?.title },
+                chapterOf = ::chapterOf,
+                bookmarked = bookmark != null,
                 returnTo = returnTo,
                 onClose = onClose,
                 onContents = { showContents = true },
+                onBookmark = {
+                    if (bookmark != null) library.edit { shelf.deleteMark(bookmark.id) }
+                    else scope.launch { mark(place, pages.firstLine() ?: chapterOf(place).orEmpty(), color = null) }
+                },
+                onSearch = { showSearch = true },
                 onStyle = { showStyle = true },
                 onGo = {
                     returnTo = returnTo ?: place
@@ -224,19 +261,53 @@ fun BookReaderScreen(
         ContentsSheet(
             contents,
             currentEntry(contents.map { it.file }, fileOf(book, place.href)),
+            marks,
             onPick = {
                 returnTo = returnTo ?: place
                 pages.fragment.go(it)
                 showContents = false
             },
+            onPickMark = { mark ->
+                returnTo = returnTo ?: place
+                placeFrom(mark.place)?.let { pages.fragment.go(it) }
+                showContents = false
+            },
+            onDeleteMark = { library.edit { shelf.deleteMark(it.id) } },
             onDismiss = { showContents = false },
+        )
+    }
+    if (showSearch) {
+        BookSearchSheet(
+            search,
+            chapterOf = ::chapterOf,
+            onPick = {
+                returnTo = returnTo ?: place
+                found = it
+                pages.fragment.go(it)
+                showSearch = false
+            },
+            onDismiss = { showSearch = false },
+        )
+    }
+    marks.firstOrNull { it.id == editing }?.let { mark ->
+        HighlightDialog(
+            mark,
+            onSave = {
+                library.edit { shelf.updateMark(it) }
+                editing = null
+            },
+            onDelete = {
+                library.edit { shelf.deleteMark(mark.id) }
+                editing = null
+            },
+            onDismiss = { editing = null },
         )
     }
     if (showStyle) BookStyleSheet(settings, onDismiss = { showStyle = false })
 }
 
 /**
- * The controls over the page: the book's [title], Contents and Aa at the top, and the slider
+ * The controls over the page: the book's [title] and the menus at the top, and the slider
  * through the whole book at the bottom. [positions] split the book evenly, whatever the text
  * size, and are empty until counted. After a jump, [returnTo] is the place it left.
  */
@@ -246,22 +317,39 @@ private fun Bars(
     place: Locator,
     positions: List<Locator>,
     chapterOf: (Locator) -> String?,
+    bookmarked: Boolean,
     returnTo: Locator?,
     onClose: () -> Unit,
     onContents: () -> Unit,
+    onBookmark: () -> Unit,
+    onSearch: () -> Unit,
     onStyle: () -> Unit,
     onGo: (Locator) -> Unit,
     onReturn: () -> Unit,
 ) {
     Column {
         Surface(tonalElevation = 3.dp, shadowElevation = 3.dp) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(4.dp)) {
-                IconButton(onClick = onClose) {
-                    Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Close the book")
+            Column(Modifier.fillMaxWidth().padding(4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onClose) {
+                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Close the book")
+                    }
+                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                TextButton(onClick = onContents) { Text("Contents") }
-                TextButton(onClick = onStyle) { Text("Aa") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onContents) { Text("Contents") }
+                    Spacer(Modifier.weight(1f))
+                    IconButton(onClick = onSearch) {
+                        Icon(painterResource(R.drawable.ic_search), contentDescription = "Search in this book")
+                    }
+                    IconButton(onClick = onBookmark) {
+                        Icon(
+                            painterResource(if (bookmarked) R.drawable.ic_bookmark else R.drawable.ic_bookmark_border),
+                            contentDescription = if (bookmarked) "Remove bookmark" else "Bookmark this page",
+                        )
+                    }
+                    TextButton(onClick = onStyle) { Text("Aa") }
+                }
             }
         }
         Spacer(Modifier.weight(1f))
@@ -312,10 +400,12 @@ private class BookPages(
     start: Locator?,
     private val settings: Settings,
     private val scope: CoroutineScope,
-    window: Window,
+    private val window: Window,
     private val onLink: (String) -> Unit,
     private val onMiddleTap: () -> Unit,
     hideControls: () -> Boolean,
+    private val onHighlight: (Locator, color: Int) -> Unit,
+    private val onEditHighlight: (id: Long) -> Unit,
 ) : EpubNavigatorFragment.Listener, EpubNavigatorFragment.PaginationListener, InputListener {
     val fragment = EpubNavigatorFactory(book).createFragmentFactory(
         initialLocator = start,
@@ -323,7 +413,10 @@ private class BookPages(
         listener = this,
         paginationListener = this,
         // The screen already keeps the page clear of the camera cutout.
-        configuration = EpubNavigatorFragment.Configuration { shouldApplyInsetsPadding = false },
+        configuration = EpubNavigatorFragment.Configuration {
+            shouldApplyInsetsPadding = false
+            selectionActionModeCallback = SelectionMenu(window.context, onHighlight = ::highlight, onCopy = ::copy)
+        },
     ).instantiate(EpubNavigatorFragment::class.java.classLoader!!, EpubNavigatorFragment::class.java.name) as EpubNavigatorFragment
 
     val curler = PageCurler(scope, window, view = { fragment.publicationView }, go = { forward -> go(forward, animated = false) }, hideControls = hideControls)
@@ -331,6 +424,10 @@ private class BookPages(
     /** Whether the page shown is its chapter's first or last. A page of a fixed-layout book is always both. */
     private var firstInChapter = true
     private var lastInChapter = book.metadata.layout == Layout.FIXED
+
+    /** How many pages the chapter has at the current text size. */
+    var pageCount by mutableIntStateOf(1)
+        private set
 
     private var shown = settings.bookStyle
     private var size = IntSize.Zero
@@ -344,7 +441,31 @@ private class BookPages(
 
     init {
         fragment.addInputListener(this)
+        fragment.addDecorationListener(
+            HIGHLIGHTS,
+            object : DecorableNavigator.Listener {
+                override fun onDecorationActivated(event: DecorableNavigator.OnActivatedEvent): Boolean {
+                    onEditHighlight(event.decoration.id.toLong())
+                    return true
+                }
+            },
+        )
     }
+
+    private fun highlight(color: Int) = withSelection { onHighlight(it, color) }
+
+    private fun copy() = withSelection { copyText(window.context, it.text.highlight.orEmpty()) }
+
+    private fun withSelection(use: (Locator) -> Unit) {
+        scope.launch {
+            fragment.currentSelection()?.let { use(it.locator) }
+            fragment.clearSelection()
+        }
+    }
+
+    /** The start of the text on the page shown. */
+    suspend fun firstLine(): String? =
+        fragment.firstVisibleElementLocator()?.text?.highlight?.replace(Regex("\\s+"), " ")?.trim()?.take(120)?.ifEmpty { null }
 
     /** Shows the book in [style], at the same place. */
     fun show(style: BookStyle) {
@@ -432,6 +553,7 @@ private class BookPages(
     }
 
     override fun onPageChanged(pageIndex: Int, totalPages: Int, locator: Locator) {
+        pageCount = totalPages
         val leftmost = pageIndex <= 0
         val rightmost = pageIndex >= totalPages - 1
         firstInChapter = if (rightToLeft) rightmost else leftmost

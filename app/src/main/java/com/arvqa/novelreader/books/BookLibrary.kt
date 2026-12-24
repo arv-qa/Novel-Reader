@@ -13,10 +13,15 @@ import androidx.compose.runtime.setValue
 import androidx.core.graphics.scale
 import com.arvqa.novelreader.data.Book
 import com.arvqa.novelreader.data.BookDao
+import com.arvqa.novelreader.data.BookShelfDao
+import com.arvqa.novelreader.data.BookVisit
+import com.arvqa.novelreader.data.HISTORY_DAYS
 import com.arvqa.novelreader.feedback.SessionLog
+import com.arvqa.novelreader.settings.Settings
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -32,7 +37,7 @@ import org.readium.r2.shared.publication.Publication
  * place. Books stay in the files the reader chose; only their covers are kept here. One
  * for the whole app, so adding many books goes on while the browser shows.
  */
-class BookLibrary(private val app: Context, val dao: BookDao) {
+class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShelfDao, private val settings: Settings) {
     private val scope: CoroutineScope = MainScope()
     private val adding = Mutex()
     private val resolver = app.contentResolver
@@ -46,6 +51,15 @@ class BookLibrary(private val app: Context, val dao: BookDao) {
 
     /** The id of a book to open now, because it was opened from another app or chosen again. */
     var toOpen by mutableStateOf<Long?>(null)
+
+    init {
+        edit { shelf.deleteVisitsBefore(LocalDate.now().toEpochDay() - HISTORY_DAYS) }
+    }
+
+    /** Makes a [change] that goes on when the screen that asked for it closes. */
+    fun edit(change: suspend BookLibrary.() -> Unit) {
+        scope.launch { change() }
+    }
 
     /** Adds the files at [uris]. With [open], opens the one added. A single file already in the library opens too. */
     fun add(uris: List<Uri>, open: Boolean = false) = adding {
@@ -89,10 +103,15 @@ class BookLibrary(private val app: Context, val dao: BookDao) {
         }
     }
 
-    /** Here, not on the screen, so the last page turn is saved when the book closes. */
-    fun savePlace(id: Long, place: Locator) {
+    /** Saves the reader's [place], also in the history. Here, not on the screen, so the last page turn is saved when the book closes. */
+    fun savePlace(id: Long, place: Locator, chapter: String?) {
         val percent = place.locations.totalProgression?.toFloat() ?: 0f
-        scope.launch { dao.savePlace(id, place.toJSON().toString(), percent, System.currentTimeMillis()) }
+        val json = place.toJSON().toString()
+        val now = System.currentTimeMillis()
+        scope.launch {
+            dao.savePlace(id, json, percent, now)
+            if (settings.bookHistoryEnabled) shelf.recordVisit(BookVisit(id, LocalDate.now().toEpochDay(), json, chapter, percent, now))
+        }
     }
 
     fun coverOf(book: Book): File = coverFile(book.fingerprint)

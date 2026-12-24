@@ -27,7 +27,7 @@ class NovelReaderApp : Application() {
 
     val downloads by lazy { Downloads(this) }
 
-    val books by lazy { BookLibrary(this, database.books()) }
+    val books by lazy { BookLibrary(this, database.books(), database.bookShelf(), settings) }
 
     override fun onCreate() {
         super.onCreate()
