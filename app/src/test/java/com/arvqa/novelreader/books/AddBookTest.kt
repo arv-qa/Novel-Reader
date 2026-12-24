@@ -106,7 +106,7 @@ class AddBookTest {
     }
 }
 
-private class FakeBookDao : BookDao {
+internal class FakeBookDao : BookDao {
     val books = mutableListOf<Book>()
 
     override fun all(): Flow<List<Book>> = flowOf(books)

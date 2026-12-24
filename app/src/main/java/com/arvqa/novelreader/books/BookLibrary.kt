@@ -128,6 +128,7 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
         val file = withContext(Dispatchers.IO) { runCatching { read(uri, lasting) }.getOrNull() }
         if (file?.fingerprint == book.fingerprint) {
             dao.setFile(book.id, file.uri, book.link.takeIf { !lasting }, keep = false)
+            withContext(Dispatchers.IO) { addCover(file) }
             toOpen = book.id
         } else {
             message = "That file isn't the same as the one you added for “${book.title}”. You can add it as a new book."
@@ -196,6 +197,7 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
     private suspend fun fetch(book: Book): String? = when (val got = download(book.link!!, book.keep)) {
         is Download.Done -> if (got.file.fingerprint == book.fingerprint) {
             dao.setFile(book.id, got.file.uri, book.link, book.keep)
+            withContext(Dispatchers.IO) { addCover(got.file) }
             null
         } else {
             "The file behind the link has changed. Add the link again to read the new one."
@@ -279,7 +281,7 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
 
     private suspend fun add(uri: Uri, lasting: Boolean, name: String): AddResult {
         // Adding a folder again would otherwise read every book in it.
-        if (lasting) dao.at(uri.toString())?.let { return AddResult.AlreadyHere(it.id) }
+        if (lasting) dao.at(uri.toString())?.takeIf { coverOf(it).exists() }?.let { return AddResult.AlreadyHere(it.id) }
         val file = try {
             read(uri, lasting)
         } catch (e: Exception) {
@@ -296,6 +298,7 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
             is AddResult.AlreadyHere -> dao.get(result.id)?.uri == file.uri
             is AddResult.Refused -> false
         }
+        if (result is AddResult.AlreadyHere) addCover(file)
         if (!kept) letGo(file.uri)
         return result
     }
@@ -348,6 +351,11 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
         // A badly made book can trip the EPUB engine.
         SessionLog.log("Book: ${e.javaClass.simpleName} while checking a file")
         Inspected.Refused("this book is damaged")
+    }
+
+    /** Keeps the cover of a book that came from a backup, now that its [file] is here. */
+    private suspend fun addCover(file: NewFile) {
+        if (!coverFile(file.fingerprint).exists()) inspect(file, "")
     }
 
     private fun coverFile(fingerprint: String) = File(app.filesDir, "covers/$fingerprint.jpg")
