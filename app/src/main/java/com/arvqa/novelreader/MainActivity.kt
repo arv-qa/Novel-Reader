@@ -1,7 +1,10 @@
 package com.arvqa.novelreader
 
 import android.Manifest
+import android.content.ContentResolver
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -21,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.core.content.IntentCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -44,6 +48,7 @@ class MainActivity : FragmentActivity() {
         }
         // Here, not when the app's process starts, because only an app on screen may start a download.
         app.downloads.resumeOnOpen()
+        if (savedInstanceState == null) openBookFrom(intent)
         setContent {
             // Full screen hides the phone's bars; a swipe from the edge shows them for a moment.
             LaunchedEffect(app.settings.fullScreen) {
@@ -54,24 +59,24 @@ class MainActivity : FragmentActivity() {
             MaterialTheme {
                 // The camera cutout counts too, so the page stays clear of it when the status bar is hidden.
                 Scaffold(modifier = Modifier.fillMaxSize(), contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)) { padding ->
-                    var inBooks by rememberSaveable { mutableStateOf(false) }
                     var link by rememberSaveable { mutableStateOf<String?>(null) }
                     // The browser stays underneath Books, so its tabs are as they were on return.
                     BrowserScreen(
                         app.filterEngine, app.database, app.settings, app.downloads,
-                        shown = !inBooks,
-                        onBooks = { inBooks = true },
+                        shown = !app.settings.inBooks,
+                        onBooks = { app.settings.inBooks = true },
                         link = link,
                         onLinkOpened = { link = null },
                         modifier = Modifier.padding(padding),
                     )
-                    if (inBooks) {
+                    if (app.settings.inBooks) {
                         BooksScreen(
+                            app.books,
                             app.settings,
-                            onBrowser = { inBooks = false },
+                            onBrowser = { app.settings.inBooks = false },
                             onLink = {
                                 link = it
-                                inBooks = false
+                                app.settings.inBooks = false
                             },
                             modifier = Modifier.padding(padding),
                         )
@@ -80,5 +85,25 @@ class MainActivity : FragmentActivity() {
                 WhatsNewDialog()
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openBookFrom(intent)
+    }
+
+    /** Adds and opens the EPUB that another app opened or shared with this one, if [intent] is about one. */
+    private fun openBookFrom(intent: Intent) {
+        // Reopening the app from the recent apps repeats the intent that first started it.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        val file = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            else -> null
+        }
+        if (file?.scheme != ContentResolver.SCHEME_CONTENT) return
+        val app = application as NovelReaderApp
+        app.settings.inBooks = true
+        app.books.add(listOf(file), open = true)
     }
 }

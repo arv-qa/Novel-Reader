@@ -18,10 +18,12 @@ import kotlinx.coroutines.flow.Flow
 @Database(
     entities = [
         ChapterProgress::class, Bookmark::class, HistoryEntry::class, Highlight::class, NovelStatus::class,
-        OfflineNovel::class, OfflineChapter::class,
+        OfflineNovel::class, OfflineChapter::class, Book::class,
     ],
-    version = 4,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
+    version = 5,
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
+    ],
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun chapterProgress(): ChapterProgressDao
@@ -30,6 +32,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun highlights(): HighlightDao
     abstract fun novelStatuses(): NovelStatusDao
     abstract fun offline(): OfflineDao
+    abstract fun books(): BookDao
 }
 
 /**

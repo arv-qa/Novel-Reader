@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.room.Room
 import com.arvqa.novelreader.adblock.AdblockRustEngine
 import com.arvqa.novelreader.adblock.FilterEngine
+import com.arvqa.novelreader.books.BookLibrary
 import com.arvqa.novelreader.data.AppDatabase
 import com.arvqa.novelreader.feedback.SessionLog
 import com.arvqa.novelreader.offline.Downloads
@@ -25,6 +26,8 @@ class NovelReaderApp : Application() {
     val settings by lazy { Settings(this) }
 
     val downloads by lazy { Downloads(this) }
+
+    val books by lazy { BookLibrary(this, database.books()) }
 
     override fun onCreate() {
         super.onCreate()

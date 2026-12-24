@@ -12,6 +12,8 @@ import org.readium.r2.shared.publication.services.positionsByReadingOrder
 import org.readium.r2.shared.util.Try
 import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.asset.AssetRetriever
+import org.readium.r2.shared.util.asset.ContainerAsset
+import org.readium.r2.shared.util.data.Container
 import org.readium.r2.shared.util.getOrElse
 import org.readium.r2.shared.util.http.HttpClient
 import org.readium.r2.shared.util.http.HttpError
@@ -45,6 +47,10 @@ suspend fun openBook(context: Context, uri: Uri): OpenResult = withContext(Dispa
             if (it is AssetRetriever.RetrieveUrlError.FormatNotSupported) "This isn't an EPUB file" else "This file can't be read",
         )
     }
+    if (asset is ContainerAsset && unpackedSize(asset.container) > MAX_UNPACKED_BYTES) {
+        asset.close()
+        return@withContext OpenResult.Failed("This book is too large")
+    }
     val opener = PublicationOpener(EpubParser(NoInternet)) {
         val manifest = manifest
         container = TransformingContainer(container) { href, resource -> cleaned(manifest, href, resource) }
@@ -64,6 +70,9 @@ suspend fun openBook(context: Context, uri: Uri): OpenResult = withContext(Dispa
     book.positionsByReadingOrder()
     OpenResult.Opened(book)
 }
+
+private suspend fun unpackedSize(files: Container<Resource>): Long =
+    files.entries.sumOf { files[it]?.length()?.getOrNull() ?: 0 }
 
 /** [resource] with its scripts removed when it is a page, by its type in the book's [manifest]. */
 private fun cleaned(manifest: Manifest, href: Url, resource: Resource): Resource {

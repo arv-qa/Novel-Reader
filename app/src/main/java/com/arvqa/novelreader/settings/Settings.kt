@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
+import com.arvqa.novelreader.books.BookSort
 import com.arvqa.novelreader.browser.BrowseMode
 import com.arvqa.novelreader.home.siteKey
 import org.json.JSONObject
@@ -112,6 +113,34 @@ class Settings(context: Context) {
             prefs.edit().putString(PAGE_TURN, value.name).apply()
         }
 
+    private var bookSortState by mutableStateOf(enumOr(prefs.getString(BOOK_SORT, null), BookSort.LastRead))
+    var bookSort: BookSort
+        get() = bookSortState
+        set(value) {
+            bookSortState = value
+            prefs.edit().putString(BOOK_SORT, value.name).apply()
+        }
+
+    private var booksAsListState by mutableStateOf(prefs.getBoolean(BOOKS_AS_LIST, false))
+
+    /** The Books library is a list with details instead of a grid of covers. */
+    var booksAsList: Boolean
+        get() = booksAsListState
+        set(value) {
+            booksAsListState = value
+            prefs.edit().putBoolean(BOOKS_AS_LIST, value).apply()
+        }
+
+    private var inBooksState by mutableStateOf(prefs.getBoolean(IN_BOOKS, false))
+
+    /** The Books section shows instead of the browser. The app opens in the one used last, so this isn't in backups. */
+    var inBooks: Boolean
+        get() = inBooksState
+        set(value) {
+            inBooksState = value
+            prefs.edit().putBoolean(IN_BOOKS, value).apply()
+        }
+
     private var fullScreenState by mutableStateOf(prefs.getBoolean(FULL_SCREEN, false))
 
     /** The phone's status and navigation bars are hidden, in every mode. */
@@ -188,6 +217,8 @@ class Settings(context: Context) {
         .put(AUTO_CONTINUE, autoContinue)
         .put(KEEP_SCREEN_ON, keepScreenOn)
         .put(PAGE_TURN, pageTurn.name)
+        .put(BOOK_SORT, bookSort.name)
+        .put(BOOKS_AS_LIST, booksAsList)
         .put(FULL_SCREEN, fullScreen)
         .put(DOWNLOAD_ON_WIFI_ONLY, downloadOnWifiOnly)
         .put(HISTORY_ENABLED, historyEnabled)
@@ -205,6 +236,8 @@ class Settings(context: Context) {
         autoContinue = json.optBoolean(AUTO_CONTINUE, autoContinue)
         keepScreenOn = json.optBoolean(KEEP_SCREEN_ON, keepScreenOn)
         pageTurn = enumOr(json.optString(PAGE_TURN), pageTurn)
+        bookSort = enumOr(json.optString(BOOK_SORT), bookSort)
+        booksAsList = json.optBoolean(BOOKS_AS_LIST, booksAsList)
         fullScreen = json.optBoolean(FULL_SCREEN, fullScreen)
         downloadOnWifiOnly = json.optBoolean(DOWNLOAD_ON_WIFI_ONLY, downloadOnWifiOnly)
         historyEnabled = json.optBoolean(HISTORY_ENABLED, historyEnabled)
@@ -224,6 +257,9 @@ class Settings(context: Context) {
         const val AUTO_CONTINUE = "auto_continue"
         const val KEEP_SCREEN_ON = "keep_screen_on"
         const val PAGE_TURN = "page_turn"
+        const val BOOK_SORT = "book_sort"
+        const val BOOKS_AS_LIST = "books_as_list"
+        const val IN_BOOKS = "in_books"
         const val FULL_SCREEN = "full_screen"
         const val DOWNLOAD_ON_WIFI_ONLY = "download_on_wifi_only"
         const val SITE_MODES = "site_modes"
