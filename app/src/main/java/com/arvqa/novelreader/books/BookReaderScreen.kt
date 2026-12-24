@@ -267,6 +267,7 @@ fun BookReaderScreen(
                 // The state is not needed later: a restored book is dropped, see dropRestoredBookPages.
                 val fragments = activity.supportFragmentManager
                 fragments.beginTransaction().add(R.id.book_pages, pages.fragment, PAGES_TAG).commitNowAllowingStateLoss()
+                pages.listenForHighlightTaps()
                 onDispose {
                     if (!fragments.isDestroyed) fragments.beginTransaction().remove(pages.fragment).commitNowAllowingStateLoss()
                 }
@@ -496,6 +497,10 @@ private class BookPages(
 
     init {
         fragment.addInputListener(this)
+    }
+
+    /** Reports taps on highlights. Readium can only take this once the fragment is in the activity. */
+    fun listenForHighlightTaps() {
         fragment.addDecorationListener(
             HIGHLIGHTS,
             object : DecorableNavigator.Listener {
