@@ -119,7 +119,7 @@ fun ReaderScreen(
     onForgetPick: (() -> Unit)?,
     onOpen: (url: String) -> Unit,
     highlights: List<Highlight>,
-    onHighlight: (Highlight) -> Unit,
+    onHighlight: ((Highlight) -> Unit)?,
     onRemoveHighlights: (List<Highlight>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -271,7 +271,7 @@ fun ReaderScreen(
     ) {
         Column {
             val selected = selection
-            if (selected != null) {
+            if (selected != null && onHighlight != null) {
                 HighlightBar(
                     canRemove = touched().isNotEmpty(),
                     onColor = { color ->

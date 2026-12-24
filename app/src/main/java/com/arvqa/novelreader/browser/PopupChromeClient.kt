@@ -6,6 +6,7 @@ import android.os.Message
 import android.webkit.JsResult
 import android.webkit.WebChromeClient
 import android.webkit.WebView
+import com.arvqa.novelreader.data.isWebUrl
 
 /**
  * Stops pop-ups and dialog loops while [filtering] returns true (Clean Web).
@@ -27,7 +28,7 @@ class PopupChromeClient(private val filtering: () -> Boolean) : WebChromeClient(
         val target = link?.let(Uri::parse)
         val allowed = !filtering() ||
             (isUserGesture && current != null && target?.host != null && sameSite(current, target.host!!))
-        if (allowed && link != null) view.loadUrl(link)
+        if (allowed && link != null && isWebUrl(link)) view.loadUrl(link)
         return false
     }
 

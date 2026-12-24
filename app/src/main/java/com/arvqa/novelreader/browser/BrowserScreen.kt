@@ -6,10 +6,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
@@ -47,6 +49,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,7 +68,9 @@ import com.arvqa.novelreader.adblock.FilterEngine
 import com.arvqa.novelreader.data.AppDatabase
 import com.arvqa.novelreader.data.Bookmark
 import com.arvqa.novelreader.data.ChapterProgress
+import com.arvqa.novelreader.data.Highlight
 import com.arvqa.novelreader.data.HistoryEntry
+import com.arvqa.novelreader.data.isWebUrl
 import com.arvqa.novelreader.data.normalizeUrl
 import com.arvqa.novelreader.extract.Chapter
 import com.arvqa.novelreader.extract.ChapterExtractor
@@ -112,11 +117,15 @@ import java.net.URLEncoder
 @Composable
 fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: Settings, downloads: Downloads, modifier: Modifier = Modifier) {
     val progress = database.chapterProgress()
-    var address by rememberSaveable { mutableStateOf("") }
     val tabs = remember { Tabs(Tab()) }
+    // Android keeps saved state on the phone, so an incognito tab's address is left out of it.
+    val addressSaver = remember { Saver<String, String>(save = { if (tabs.selected.incognito) "" else it }, restore = { it }) }
+    var address by rememberSaveable(stateSaver = addressSaver) { mutableStateOf("") }
     // Read in composition only; callbacks read tabs.selected, which may have changed since.
     val selectedTab = tabs.selected
     val pageUrl = selectedTab.url
+    // Feedback goes to a public issue, so it doesn't name an incognito page.
+    val feedbackPage = if (selectedTab.incognito) "" else pageUrl
     var showLibrary by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showTabs by remember { mutableStateOf(false) }
@@ -145,6 +154,11 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
 
     /** Opens [url] from the app's own UI, which counts as a user navigation, in its site's web mode. */
     fun load(url: String) {
+        // Only web addresses open here.
+        if (!isWebUrl(url)) {
+            loadingChapter = false
+            return
+        }
         val tab = tabs.selected
         onHome = false
         finding = false
@@ -276,14 +290,16 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     fun reportExtraction() {
         val view = tabs.selected.webView ?: return
         val url = view.url.orEmpty()
+        // An incognito page isn't named in a public issue.
+        val reportUrl = if (tabs.selected.incognito) "" else url
         view.evaluateJavascript("document.documentElement.outerHTML") { json ->
             val html = JSONTokener(json).nextValue() as? String ?: return@evaluateJavascript
             scope.launch {
                 val outline = withContext(Dispatchers.Default) { ChapterExtractor.outline(html, url, settings.readerSelectorFor(url)) }
                 val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
                 val report = feedbackUrl(
-                    version, Build.VERSION.RELEASE, "${Build.MANUFACTURER} ${Build.MODEL}", url, SessionLog.lines(),
-                    title = "Reader: ${Uri.parse(url).host.orEmpty()}", details = outline,
+                    version, Build.VERSION.RELEASE, "${Build.MANUFACTURER} ${Build.MODEL}", reportUrl, SessionLog.lines(),
+                    title = "Reader: ${Uri.parse(reportUrl).host.orEmpty()}", details = outline,
                 )
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(report)))
             }
@@ -424,7 +440,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
             tab.savedState = null
             if (saved != null) {
                 restoreState(saved)
-            } else if (tab.url.isNotEmpty()) {
+            } else if (isWebUrl(tab.url)) {
                 pageClient.userNavigated()
                 loadUrl(tab.url)
             }
@@ -441,6 +457,15 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     }
     DisposableEffect(Unit) {
         onDispose { tabs.all.forEach { tab -> tab.webView?.let(::destroyWebView) } }
+    }
+
+    // Keeps incognito pages out of the recent apps preview, which also stops screenshots of them.
+    // The tabs screen names them too.
+    val window = LocalActivity.current?.window
+    val hidden = selectedTab.incognito || (showTabs && tabs.all.any { it.incognito })
+    DisposableEffect(window, hidden) {
+        if (hidden) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
 
     BoxWithConstraints(modifier) {
@@ -505,7 +530,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                         }
                     }
                     MoreMenu(
-                        pageUrl, database, settings, onAbout = { showAbout = true }, onFind = { finding = true },
+                        feedbackPage, database, settings, onAbout = { showAbout = true }, onFind = { finding = true },
                         onReportReader = ::reportExtraction,
                         onPickText = if (selectedTab.incognito) null else ::startPicking,
                         desktopSite = selectedTab.desktop,
@@ -585,7 +610,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
             }
             Row(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
                 TabsButton(tabs.all.size, onClick = { showTabs = true })
-                MoreMenu(pageUrl, database, settings, onAbout = { showAbout = true })
+                MoreMenu(feedbackPage, database, settings, onAbout = { showAbout = true })
             }
         }
         chapter?.let { current ->
@@ -640,7 +665,11 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                     read(url, downloadedOnly = showDownloads)
                 },
                 highlights = highlights,
-                onHighlight = { scope.launch { database.highlights().insert(it) } },
+                // Not in an incognito tab, which leaves nothing on the phone.
+                onHighlight = { highlight: Highlight ->
+                    scope.launch { database.highlights().insert(highlight) }
+                    Unit
+                }.takeIf { !selectedTab.incognito },
                 onRemoveHighlights = { scope.launch { database.highlights().delete(it) } },
             )
         }

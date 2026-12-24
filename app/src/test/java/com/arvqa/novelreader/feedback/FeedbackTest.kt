@@ -19,7 +19,8 @@ class FeedbackTest {
     fun bodyCarriesVersionDeviceAndPage() {
         val body = body(feedbackUrl("1.0.1", "14", "samsung SM-M526B", "https://a.blogspot.com/p?x=1&y=2", emptyList()))
         assertTrue(body.contains("App 1.0.1 · Android 14 · samsung SM-M526B"))
-        assertTrue(body.contains("Page: https://a.blogspot.com/p?x=1&y=2"))
+        // Without its query, which can hold a sign-in.
+        assertTrue(body.endsWith("Page: https://a.blogspot.com/p"))
     }
 
     @Test

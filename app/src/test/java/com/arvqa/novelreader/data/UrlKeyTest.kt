@@ -24,6 +24,13 @@ class UrlKeyTest {
     }
 
     @Test
+    fun onlyWebAddressesAreWebUrls() {
+        listOf("https://a.com/1", "http://a.com", "HTTPS://A.com").forEach { assertEquals(it, true, isWebUrl(it)) }
+        listOf("javascript:alert(1)", " https://a.com", "file:///sdcard/a", "content://a/b", "data:text/html,a", "https:a", "")
+            .forEach { assertEquals(it, false, isWebUrl(it)) }
+    }
+
+    @Test
     fun unparsableUrlIsKeptAsIs() {
         assertEquals("not a url", normalizeUrl("not a url"))
     }
