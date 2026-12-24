@@ -2,6 +2,7 @@ package com.arvqa.novelreader.browser
 
 import android.net.Uri
 import android.net.http.SslError
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -12,6 +13,7 @@ import com.arvqa.novelreader.adblock.FilterEngine
 import com.arvqa.novelreader.adblock.FilterRequest
 import com.arvqa.novelreader.feedback.SessionLog
 import java.io.ByteArrayInputStream
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Blocks subresource requests that the filter lists match, so they never reach the network,
@@ -24,6 +26,12 @@ open class CleanWebViewClient(
 
     @Volatile
     var filtering = true
+
+    /** Logs what the page does. Replaced in an incognito tab, which leaves nothing in the log. */
+    var log: (String) -> Unit = SessionLog::log
+
+    private var startedAt = 0L
+    private val blocked = AtomicInteger()
 
     /** Called on the main thread when the top-level page has loaded. */
     var onPageFinished: () -> Unit = {}
@@ -54,6 +62,7 @@ open class CleanWebViewClient(
         if (!filtering) return null
         val type = resourceType(url, request.requestHeaders["Accept"])
         if (!filter.shouldBlock(FilterRequest(url, pageUrl, type))) return null
+        blocked.incrementAndGet()
         return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
     }
 
@@ -78,7 +87,7 @@ open class CleanWebViewClient(
         val current = view.url?.let(Uri::parse)?.host ?: return false
         if (sameSite(current, url.host.orEmpty())) return false
         if (!navigationFromUser) return true
-        return filter.shouldBlock(FilterRequest(url.toString(), view.url.orEmpty(), "document"))
+        return filter.shouldBlock(FilterRequest(url.toString(), view.url.orEmpty(), "document")).also { if (it) log("Blocked a page the filter lists name") }
     }
 
     /** The URL last reloaded after a server error, so a second error for it is shown. */
@@ -86,6 +95,9 @@ open class CleanWebViewClient(
 
     override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
         pageUrl = url
+        startedAt = System.currentTimeMillis()
+        blocked.set(0)
+        log("Page started")
         if (url != retriedUrl) retriedUrl = null
         // Back and Forward can show a page without a new request.
         if (errorUrl != null && url != errorUrl) reportError(null)
@@ -107,7 +119,7 @@ open class CleanWebViewClient(
         val url = request.url.toString()
         if (errorResponse.statusCode >= 500 && request.method == "GET" && url != retriedUrl) {
             retriedUrl = url
-            SessionLog.log("Retrying after HTTP ${errorResponse.statusCode}")
+            log("Retrying after HTTP ${errorResponse.statusCode}")
             // Not if the reader has gone to another page meanwhile.
             view.postDelayed({ if (pageUrl == url) view.reload() }, SERVER_ERROR_RETRY_MILLIS)
             return
@@ -123,7 +135,15 @@ open class CleanWebViewClient(
     }
 
     override fun onPageFinished(view: WebView, url: String) {
+        log("Page finished in ${System.currentTimeMillis() - startedAt} ms, ${blocked.get()} requests blocked, filters ${if (filtering) "on" else "off"}")
         onPageFinished()
+    }
+
+    /** Only logged: as before, the app closes when Android stops the process that draws the pages. */
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        log("The page's process ${if (detail.didCrash()) "crashed" else "was stopped for memory"}")
+        SessionLog.flush()
+        return super.onRenderProcessGone(view, detail)
     }
 
     override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {

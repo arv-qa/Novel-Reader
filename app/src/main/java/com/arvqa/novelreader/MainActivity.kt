@@ -29,6 +29,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
+import com.arvqa.novelreader.backup.RestoreBackup
 import com.arvqa.novelreader.books.BooksScreen
 import com.arvqa.novelreader.books.dropRestoredBookPages
 import com.arvqa.novelreader.browser.BrowserScreen
@@ -88,8 +89,15 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 WhatsNewDialog()
+                RestoreBackup(app.autoBackup)
             }
         }
+    }
+
+    /** Leaving the app saves a backup, so a recent one is there when it is needed. */
+    override fun onStop() {
+        super.onStop()
+        (application as NovelReaderApp).autoBackup.save()
     }
 
     override fun onNewIntent(intent: Intent) {

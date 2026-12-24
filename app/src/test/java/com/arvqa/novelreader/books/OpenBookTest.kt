@@ -9,6 +9,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.room.Room
 import com.arvqa.novelreader.data.AppDatabase
 import com.arvqa.novelreader.settings.Settings
+import com.arvqa.novelreader.storage.AppFolder
 import java.io.File
 import java.time.Duration
 import java.util.zip.ZipEntry
@@ -36,7 +37,7 @@ class OpenBookTest {
         val book = (result as OpenResult.Opened).book
         val database = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build()
         val settings = Settings(app)
-        val library = BookLibrary(app, database.books(), database.bookShelf(), settings)
+        val library = BookLibrary(app, database.books(), database.bookShelf(), settings, AppFolder(app))
 
         shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, FragmentActivity::class.java))
         val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()

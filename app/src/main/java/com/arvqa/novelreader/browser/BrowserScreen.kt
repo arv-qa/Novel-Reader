@@ -64,6 +64,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.arvqa.novelreader.NovelReaderApp
 import com.arvqa.novelreader.R
 import com.arvqa.novelreader.adblock.FilterEngine
 import com.arvqa.novelreader.data.AppDatabase
@@ -104,7 +105,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONTokener
-import java.io.File
 import java.net.URLEncoder
 
 /**
@@ -164,7 +164,7 @@ fun BrowserScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val recentSites = remember { RecentSites(context) }
-    val offline = remember { OfflineChapters(File(context.filesDir, "offline")) }
+    val offline = remember { OfflineChapters { (context.applicationContext as NovelReaderApp).folder.savedChapters } }
     LaunchedEffect(offline) { withContext(Dispatchers.IO) { offline.load() } }
     val savedChapters by offline.saved.collectAsState()
     val pageKey = normalizeUrl(pageUrl)
@@ -254,7 +254,7 @@ fun BrowserScreen(
                 load(url)
                 return@launch
             }
-            SessionLog.log("Reader: downloaded copy")
+            tabs.selected.log("Reader: downloaded copy")
             startParagraph = progress.get(normalizeUrl(saved.url))?.paragraphIndex ?: 0
             loadingChapter = false
             chapter = saved
@@ -267,7 +267,9 @@ fun BrowserScreen(
      * script after loading, such as wtr-lab, a few more tries half a second apart.
      */
     fun openReader(retries: Int = 0) {
-        val view = tabs.selected.webView ?: return
+        val tab = tabs.selected
+        val view = tab.webView ?: return
+        val start = System.currentTimeMillis()
         loadingChapter = true
         view.evaluateJavascript(TEXT_AT_TOP_SCRIPT) { topJson ->
             val textAtTop = JSONTokener(topJson).nextValue() as? String ?: ""
@@ -294,7 +296,7 @@ fun BrowserScreen(
                         }
                     }
                     val reason = (result as? ExtractionResult.LowConfidence)?.reason ?: (result as? ExtractionResult.Failed)?.reason
-                    SessionLog.log("Reader: ${result::class.simpleName}, ${extracted?.blocks?.size ?: 0} blocks, next ${extracted?.nextUrl != null}${reason?.let { ", $it" }.orEmpty()}")
+                    tab.log("Reader: ${result::class.simpleName}, ${extracted?.blocks?.size ?: 0} blocks, next ${extracted?.nextUrl != null}${reason?.let { ", $it" }.orEmpty()}, in ${System.currentTimeMillis() - start} ms")
                     // A page scrolled down opens Reader Mode at the same text, otherwise at the saved place.
                     startParagraph = extracted?.let { blockAt(it.blocks.map(::textOf), textAtTop) }
                         ?: extracted?.let { progress.get(normalizeUrl(it.url))?.paragraphIndex } ?: 0
@@ -353,7 +355,7 @@ fun BrowserScreen(
                 scope.launch {
                     val result = if (selector.isNullOrEmpty() || html == null) null
                     else withContext(Dispatchers.Default) { ChapterExtractor.extract(html, url, selector) }
-                    SessionLog.log("Pick: ${result?.let { it::class.simpleName } ?: "nothing"}")
+                    tabs.selected.log("Pick: ${result?.let { it::class.simpleName } ?: "nothing"}")
                     if (result == null || result is ExtractionResult.Failed) {
                         Toast.makeText(context, "No chapter text there. Tap a paragraph of the chapter.", Toast.LENGTH_LONG).show()
                         return@launch
@@ -369,7 +371,7 @@ fun BrowserScreen(
     /** Switches the selected tab to [selected], or opens Reader Mode over it. */
     fun selectMode(selected: BrowseMode) {
         val tab = tabs.selected
-        SessionLog.log("Mode: $selected")
+        tab.log("Mode: $selected")
         // An incognito tab leaves no trace, so its choice is not kept for the site.
         if (!tab.incognito) settings.rememberMode(tab.url, selected)
         if (selected == BrowseMode.Reader) {
@@ -388,7 +390,7 @@ fun BrowserScreen(
     fun toggleDesktopSite() {
         val tab = tabs.selected
         tab.desktop = !tab.desktop
-        SessionLog.log("Desktop site: ${tab.desktop}")
+        tab.log("Desktop site: ${tab.desktop}")
         tab.webView?.let {
             applyDesktopSite(it, tab)
             it.reload()
@@ -412,9 +414,9 @@ fun BrowserScreen(
                 tab.canGoBack = back
                 tab.canGoForward = this.canGoForward()
             }
+            pageClient.log = { message -> tab.log(message) }
             pageClient.filtering = tab.mode == BrowseMode.Clean
             pageClient.onPageFinished = {
-                SessionLog.log("Page loaded in ${tab.mode}")
                 tab.title = title
                 val reading = tab.readAfterLoad || (tab === tabs.selected && chapter != null)
                 if (settings.historyEnabled && !tab.incognito && tab.url.startsWith("http")) {
@@ -432,7 +434,7 @@ fun BrowserScreen(
                 }
             }
             pageClient.onPageError = {
-                if (it != null) SessionLog.log("Page error: ${it.title} (${it.detail})")
+                if (it != null) tab.log("Page error: ${it.title} (${it.detail})")
                 tab.pageError = it
                 // A chapter saved for offline reading opens in Reader Mode when its page can't load.
                 if (it != null && tab === tabs.selected && !tab.incognito && offline.isSaved(it.url)) {
@@ -854,7 +856,7 @@ private fun MoreMenu(
                 }
                 toast("Backup saved")
             } catch (e: Exception) {
-                SessionLog.log("Backup failed: ${e.javaClass.simpleName}: ${e.message}")
+                SessionLog.log("Backup failed: ${e.javaClass.simpleName}: ${e.message}", e)
                 toast("Couldn't save the backup: ${e.message}")
             }
         }
@@ -872,7 +874,7 @@ private fun MoreMenu(
                 SessionLog.log("Restore refused: ${e.message}")
                 toast(e.message.orEmpty())
             } catch (e: Exception) {
-                SessionLog.log("Restore failed: ${e.javaClass.simpleName}: ${e.message}")
+                SessionLog.log("Restore failed: ${e.javaClass.simpleName}: ${e.message}", e)
                 toast("Couldn't read the backup: ${e.message}")
             }
         }

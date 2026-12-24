@@ -11,7 +11,6 @@ import com.arvqa.novelreader.data.OfflineNovel
 import com.arvqa.novelreader.data.normalizeUrl
 import com.arvqa.novelreader.extract.Chapter
 import com.arvqa.novelreader.feedback.SessionLog
-import java.io.File
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
@@ -22,16 +21,18 @@ import kotlin.concurrent.thread
  */
 class Downloads(private val app: NovelReaderApp) {
     val dao = app.database.offline()
-    private val files = ChapterFiles(File(app.filesDir, "downloads"), dao)
+    private val files by lazy { ChapterFiles(app.folder.novels, dao) }
     private val load = PacedLoader(PageLoader(app)::load)
     private val fetcher = ChapterFetcher(load, app.settings::readerSelectorFor)
     private val network = app.getSystemService(ConnectivityManager::class.java)
-    private val downloader = Downloader(
-        dao, files, fetcher,
-        freeBytes = { app.filesDir.usableSpace },
-        wifiNeeded = { app.settings.downloadOnWifiOnly && network.isActiveNetworkMetered },
-        sleep = ::sleepWhileRunning,
-    )
+    private val downloader by lazy {
+        Downloader(
+            dao, files, fetcher,
+            freeBytes = { app.filesDir.usableSpace },
+            wifiNeeded = { app.settings.downloadOnWifiOnly && network.isActiveNetworkMetered },
+            sleep = ::sleepWhileRunning,
+        )
+    }
 
     /** Repairs and downloads run here one after another, so a repair never meets a download half done. */
     private val queue = Executors.newSingleThreadExecutor()
@@ -69,7 +70,7 @@ class Downloads(private val app: NovelReaderApp) {
                     )
                 }
             } catch (e: Exception) {
-                SessionLog.log("Download check failed: ${e.javaClass.simpleName}")
+                SessionLog.log("Download check failed: ${e.javaClass.simpleName}", e)
             } finally {
                 checking = null
             }
@@ -125,7 +126,7 @@ class Downloads(private val app: NovelReaderApp) {
             if (dao.runningNovel() != null) app.startForegroundService(Intent(app, DownloadService::class.java))
         } catch (e: Exception) {
             // Android refuses to start the service once the app has left the screen; Resume starts it then.
-            SessionLog.log("Download not resumed: ${e.javaClass.simpleName}")
+            SessionLog.log("Download not resumed: ${e.javaClass.simpleName}", e)
         }
     }
 
@@ -143,7 +144,7 @@ class Downloads(private val app: NovelReaderApp) {
                 downloader.run(novel.id)
             }
         } catch (e: Exception) {
-            SessionLog.log("Download stopped: ${e.javaClass.simpleName}")
+            SessionLog.log("Download stopped: ${e.javaClass.simpleName}", e)
             runCatching { dao.pauseRunning(PauseReason.Failures.name, System.currentTimeMillis()) }
         }
         done(runCatching { last?.let(dao::novel) }.getOrNull())

@@ -265,8 +265,19 @@
 </ul>
 
 <h2>Back up and restore</h2>
-<p>Tap <strong>⋮ &gt; Back up</strong> to save your reading progress, bookmarks, history, highlights, novel statuses, books and settings as one file, wherever you choose. On a new phone, or after reinstalling, tap <strong>⋮ &gt; Restore from backup</strong> and pick that file. Anything already on the phone keeps whichever copy is newer. Settings include the places you showed Reader Mode on each site. Chapters saved for offline reading and downloaded novels are not in the backup.</p>
+<p>NovelReader saves a backup by itself when you leave the app, in <strong>Download &gt; NovelReader</strong> on your phone, and keeps the last one from each of the last three days you used it. They stay there if you uninstall the app. After you install it again, it offers to restore them: tap <strong>Choose folder</strong>, then <strong>Use this folder</strong>. An update keeps your library as it is, so nothing is restored then. The backups list the pages and books you read, so delete that folder if you give the phone to someone else.</p>
+<p>Tap <strong>⋮ &gt; Back up</strong> to save a backup yourself: your reading progress, bookmarks, history, highlights, novel statuses, books and settings as one file, wherever you choose. On a new phone, tap <strong>⋮ &gt; Restore from backup</strong> and pick that file. Anything already on the phone keeps whichever copy is newer. Settings include the places you showed Reader Mode on each site. Chapters saved for offline reading and downloaded novels are not in the backup.</p>
 <p>For your books, the backup holds the list with your place, bookmarks, highlights, categories and history, but not the EPUB files. After restoring on another phone, add the same files again and each book picks up where you left it. Books added by a link download again when you open them.</p>
+
+<h2 id="folder">The app's folder</h2>
+<p>To find NovelReader's files, open your phone's file manager and go to <strong>Android &gt; media &gt; com.arvqa.novelreader &gt; NovelReader</strong>. The app makes it the first time you open it.</p>
+<ul>
+  <li><strong>Chapters:</strong> downloaded novels and saved chapters.</li>
+  <li><strong>Books:</strong> books added by a link that you chose to keep on the phone.</li>
+  <li><strong>Cache:</strong> other books added by a link. They download again when needed.</li>
+  <li><strong>Logs:</strong> a detailed log of what the app did today, to find out why something went wrong. It is deleted the first time the app runs on a new day. If the app closes by itself, open it again the same day and attach the log to your feedback.</li>
+</ul>
+<p>Don't rename or change files in Chapters, or those chapters have to be downloaded again. Uninstalling the app deletes this folder, but not your backups.</p>
 
 <h2 id="updates">Updates and feedback</h2>
 <ul>
@@ -274,7 +285,7 @@
   <li><strong>What's new:</strong> the first time you open the app after an update, it shows that version's release notes once.</li>
   <li><strong>About and updates:</strong> tap <strong>⋮ &gt; About and updates</strong> to see your version, when it was last updated, and the licence. Tap <strong>Check for updates</strong> to check now, and <strong>Download</strong> when a newer version is offered. <strong>Release notes</strong> opens the full list of versions.</li>
   <li><strong>Report a Reader problem:</strong> when Reader Mode shows the wrong text or none, tap <strong>⋮ &gt; Report text that looks wrong</strong> in Reader Mode, or <strong>⋮ &gt; Report a Reader problem</strong> on the web page. It opens the same GitHub form, titled with the site, with the page address and how the page is built (the names of its parts, not its text). The issue is public, so you'll see the site named before you send it.</li>
-  <li><strong>Send feedback:</strong> tap <strong>⋮ &gt; Send feedback</strong> to report a problem or suggest an idea. It opens a GitHub form with your app version, Android version, phone model and the page you were on (not from an incognito tab) already filled in, plus a short log of what the app did since you opened it, folded under <em>Session log</em>. The log never holds web addresses, page titles, passwords or anything you typed, it is kept only in memory and is gone when the app closes, and you can delete it from the form before you submit. Sign in to GitHub, describe what happened, attach screenshots if they help, and submit.</li>
+  <li><strong>Send feedback:</strong> tap <strong>⋮ &gt; Send feedback</strong> to report a problem or suggest an idea. It opens a GitHub form with your app version, Android version, phone model and the page you were on (not from an incognito tab) already filled in, plus a short log of what the app did since you opened it, folded under <em>Session log</em>. The log never holds web addresses, page titles, passwords, anything you typed or anything you did in incognito tabs, and you can delete it from the form before you submit. Sign in to GitHub, describe what happened, attach screenshots if they help, and submit.</li>
 </ul>
 
 <h2>Tips</h2>
@@ -288,6 +299,13 @@
 
 <h2 id="versions">Version history</h2>
 <p>Newest first. Each version installs over the one before and keeps your data.</p>
+
+<h3>6.1.0 (24 December 2026)</h3>
+<ul>
+  <li><strong>Automatic backups</strong> in Download &gt; NovelReader, which the app offers to restore after you install it again. See <a href="#folder">The app's folder</a> for the rest of its files.</li>
+  <li><strong>One folder</strong> for downloaded chapters, book copies, cache and logs, which your file manager can open. Chapters you downloaded before move there by themselves.</li>
+  <li><strong>A detailed daily log</strong>, with what happened when the app closed by itself. It is deleted when the day is over.</li>
+</ul>
 
 <h3>6.0.1 (24 December 2026)</h3>
 <ul>
