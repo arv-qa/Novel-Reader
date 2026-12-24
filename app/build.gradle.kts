@@ -17,8 +17,8 @@ android {
         applicationId = "com.arvqa.novelreader"
         minSdk = 29
         targetSdk = 36
-        versionCode = 16
-        versionName = "6.0.0"
+        versionCode = 17
+        versionName = "6.0.1"
     }
 
     signingConfigs {
@@ -56,6 +56,8 @@ android {
     testOptions {
         // Unit tests run without Android, and Readium's themes ask it for colours as they load.
         unitTests.isReturnDefaultValues = true
+        // OpenBookTest shows a screen.
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -80,4 +82,5 @@ dependencies {
     implementation(libs.readium.navigator)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
 }
