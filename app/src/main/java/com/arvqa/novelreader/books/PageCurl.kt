@@ -44,12 +44,14 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 /**
  * Turns the pages of [view] with a curl: a picture of the current page is laid over it,
  * [go] moves the book underneath, and the picture curls away. Going back curls the other way.
+ * [hideControls] takes away what lies over the page, and says whether there was anything.
  */
 class PageCurler(
     private val scope: CoroutineScope,
     private val window: Window,
     private val view: () -> View,
     private val go: (forward: Boolean) -> Unit,
+    private val hideControls: () -> Boolean,
 ) {
     /** The page curling away over the book, or null when no page is turning. */
     class Curl(val page: ImageBitmap, val toLeft: Boolean) {
@@ -89,6 +91,8 @@ class PageCurler(
     }
 
     private suspend fun turn(forward: Boolean, toLeft: Boolean) {
+        // Gone from the screen after two frames, so not in the picture.
+        if (hideControls()) repeat(2) { withFrameNanos {} }
         val picture = copyOf(view(), window)
         if (picture == null) {
             // No picture, no curl, but the page still turns.
@@ -159,9 +163,9 @@ internal fun foldOver(point: Offset, top: Offset, bottom: Offset): Offset {
     return top + on * 2f - from
 }
 
-/** Draws [curl]: the part of the page still flat, and the part folded over it, showing the back of the paper. */
+/** Draws [curl]: the part of the page still flat, and the part folded over it, showing the back of the [paper]. */
 @Composable
-fun PageCurlOverlay(curl: PageCurler.Curl, modifier: Modifier = Modifier) {
+fun PageCurlOverlay(curl: PageCurler.Curl, paper: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val (topX, bottomX) = foldAt(curl.progress.value, size.width, size.height)
         val top = Offset(topX, 0f)
@@ -200,7 +204,7 @@ fun PageCurlOverlay(curl: PageCurler.Curl, modifier: Modifier = Modifier) {
             clipPath(folded) {
                 withTransform({ transform(foldMatrix(top, bottom)) }) { page() }
                 // The back of the paper: the print shows through faintly, and it darkens towards the fold.
-                drawPath(folded, Color(0xD9FFFFFF))
+                drawPath(folded, paper.copy(alpha = 0.85f))
                 drawPath(folded, Brush.linearGradient(listOf(Color(0x44000000), Color.Transparent), top, top + across * shadow * 2f))
             }
         }
