@@ -19,6 +19,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,17 +69,27 @@ fun dropRestoredBookPages(fragments: FragmentManager, restore: () -> Unit) {
 
 /**
  * The pages of [book], turned by a swipe or a tap on the left or right third, the way
- * [settings] says. A tap in the middle shows or hides the bar. [onLink] opens a web link.
+ * [settings] says, from [start] or the first page. A tap in the middle shows or hides the
+ * bar. [onPlace] is called with each page shown, and [onLink] opens a web link.
  */
 @Composable
-fun BookReaderScreen(book: Publication, settings: Settings, onLink: (String) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun BookReaderScreen(
+    book: Publication,
+    start: Locator?,
+    settings: Settings,
+    onPlace: (Locator) -> Unit,
+    onLink: (String) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val activity = LocalActivity.current as FragmentActivity
     val scope = rememberCoroutineScope()
     val openLink by rememberUpdatedState(onLink)
     var showBar by remember { mutableStateOf(true) }
     val pages = remember(book) {
-        BookPages(book, settings, scope, activity.window, onLink = { openLink(it) }, onMiddleTap = { showBar = !showBar })
+        BookPages(book, start, settings, scope, activity.window, onLink = { openLink(it) }, onMiddleTap = { showBar = !showBar })
     }
+    LaunchedEffect(pages) { pages.fragment.currentLocator.collect { onPlace(it) } }
     BackHandler(onBack = onClose)
 
     Surface(modifier.fillMaxSize()) {
@@ -163,6 +174,7 @@ fun BookReaderScreen(book: Publication, settings: Settings, onLink: (String) -> 
 @OptIn(ExperimentalReadiumApi::class)
 private class BookPages(
     private val book: Publication,
+    start: Locator?,
     private val settings: Settings,
     scope: CoroutineScope,
     window: Window,
@@ -170,7 +182,7 @@ private class BookPages(
     private val onMiddleTap: () -> Unit,
 ) : EpubNavigatorFragment.Listener, EpubNavigatorFragment.PaginationListener, InputListener {
     val fragment = EpubNavigatorFactory(book).createFragmentFactory(
-        initialLocator = null,
+        initialLocator = start,
         listener = this,
         paginationListener = this,
         // The screen already keeps the page clear of the camera cutout.
