@@ -22,13 +22,16 @@ fun installCosmeticFilter(webView: WebView, filter: FilterEngine, enabled: () ->
     val allOrigins = setOf("*")
     WebViewCompat.addWebMessageListener(webView, "nrCosmetic", allOrigins) { _, message, _, _, reply ->
         if (!enabled()) return@addWebMessageListener
-        val request = JSONObject(message.data ?: return@addWebMessageListener)
-        val url = request.getString("url")
-        val css = if (request.has("classes")) {
-            filter.genericCss(url, request.getJSONArray("classes").strings(), request.getJSONArray("ids").strings())
-        } else {
-            filter.cosmeticCss(url)
-        }
+        // A message that isn't the script's is ignored.
+        val css = runCatching {
+            val request = JSONObject(message.data!!)
+            val url = request.getString("url")
+            if (request.has("classes")) {
+                filter.genericCss(url, request.getJSONArray("classes").strings(), request.getJSONArray("ids").strings())
+            } else {
+                filter.cosmeticCss(url)
+            }
+        }.getOrDefault("")
         if (css.isNotEmpty()) reply.postMessage(css)
     }
     WebViewCompat.addDocumentStartJavaScript(webView, COSMETIC_SCRIPT, allOrigins)

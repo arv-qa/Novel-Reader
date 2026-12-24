@@ -19,6 +19,10 @@ fun normalizeUrl(url: String): String {
     return "https://$host$port$path" + if (query.isEmpty()) "" else "?$query"
 }
 
+/** Whether [url] is a web page's address. */
+fun isWebUrl(url: String): Boolean =
+    url.startsWith("https://", ignoreCase = true) || url.startsWith("http://", ignoreCase = true)
+
 private fun isTracking(param: String): Boolean {
     val name = param.substringBefore('=')
     return name.startsWith("utm_") || name == "fbclid" || name == "ref" || param == "m=1"

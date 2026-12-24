@@ -189,7 +189,7 @@
 </ul>
 
 <h3>Incognito tabs</h3>
-<p>An incognito tab leaves no trace: its pages don't go into your history, recent sites or reading progress, and the mode you pick isn't remembered for the site. Sites can't see the cookies or sign-ins of your normal tabs, and when you close the last incognito tab, its cookies and site data are deleted. The address bar turns dark in an incognito tab.</p>
+<p>An incognito tab leaves no trace: its pages don't go into your history, recent sites or reading progress, and the mode you pick isn't remembered for the site. Sites can't see the cookies or sign-ins of your normal tabs, and when you close the last incognito tab, its cookies, site data and cached files are deleted. You can't save highlights in one, and Android blocks screenshots of it and hides it in recent apps. The address bar turns dark in an incognito tab.</p>
 <p>Open one with <strong>Incognito</strong> on the tabs screen, or by pressing and holding a link. Links you open from an incognito page open in incognito tabs too. Bookmarks you save in an incognito tab are kept.</p>
 <p>Incognito needs an up-to-date Android System WebView from the Play Store. If your phone's is too old, the incognito options don't appear.</p>
 
@@ -239,7 +239,7 @@
   <li><strong>What's new:</strong> the first time you open the app after an update, it shows that version's release notes once.</li>
   <li><strong>About and updates:</strong> tap <strong>⋮ &gt; About and updates</strong> to see your version, when it was last updated, and the licence. Tap <strong>Check for updates</strong> to check now, and <strong>Download</strong> when a newer version is offered. <strong>Release notes</strong> opens the full list of versions.</li>
   <li><strong>Report a Reader problem:</strong> when Reader Mode shows the wrong text or none, tap <strong>⋮ &gt; Report text that looks wrong</strong> in Reader Mode, or <strong>⋮ &gt; Report a Reader problem</strong> on the web page. It opens the same GitHub form, titled with the site, with the page address and how the page is built (the names of its parts, not its text). The issue is public, so you'll see the site named before you send it.</li>
-  <li><strong>Send feedback:</strong> tap <strong>⋮ &gt; Send feedback</strong> to report a problem or suggest an idea. It opens a GitHub form with your app version, Android version, phone model and the page you were on already filled in, plus a short log of what the app did since you opened it, folded under <em>Session log</em>. The log never holds web addresses, page titles, passwords or anything you typed, it is kept only in memory and is gone when the app closes, and you can delete it from the form before you submit. Sign in to GitHub, describe what happened, attach screenshots if they help, and submit.</li>
+  <li><strong>Send feedback:</strong> tap <strong>⋮ &gt; Send feedback</strong> to report a problem or suggest an idea. It opens a GitHub form with your app version, Android version, phone model and the page you were on (not from an incognito tab) already filled in, plus a short log of what the app did since you opened it, folded under <em>Session log</em>. The log never holds web addresses, page titles, passwords or anything you typed, it is kept only in memory and is gone when the app closes, and you can delete it from the form before you submit. Sign in to GitHub, describe what happened, attach screenshots if they help, and submit.</li>
 </ul>
 
 <h2>Tips</h2>
@@ -253,6 +253,13 @@
 
 <h2 id="versions">Version history</h2>
 <p>Newest first. Each version installs over the one before and keeps your data.</p>
+
+<h3>5.0.2 (24 December 2026)</h3>
+<ul>
+  <li><strong>Security fixes.</strong> Reader Mode, the Library and Restore from backup open web addresses only, and Clean Web handles faulty pages better.</li>
+  <li><strong>Incognito tabs</strong> also clear cached files when the last one closes, can't save highlights, and are hidden in recent apps and screenshots.</li>
+  <li><strong>Send feedback</strong> leaves out the page when you are in an incognito tab, and the part of the address after "?" otherwise.</li>
+</ul>
 
 <h3>5.0.1 (21 December 2026)</h3>
 <ul>

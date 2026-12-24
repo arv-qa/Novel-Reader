@@ -11,7 +11,8 @@ internal const val MAX_URL_LENGTH = 7500
  * GitHub's new-issue form with the details filled in. The reader signs in to GitHub
  * there and attaches screenshots with the form's own file picker. [log] is this session's
  * [SessionLog], folded away at the end; a link can't carry a file, so it goes in the text.
- * A bad-extraction report gives its own [title] and [details], the page's outline.
+ * [pageUrl] goes without its query, which can hold a sign-in or a search, as issues are
+ * public; it is empty for an incognito page. A bad-extraction report gives its own [title] and [details], the page's outline.
  */
 fun feedbackUrl(
     appVersion: String,
@@ -31,7 +32,7 @@ fun feedbackUrl(
         |
         |---
         |App $appVersion · Android $androidVersion · $device
-        |Page: ${pageUrl.ifEmpty { "none" }}
+        |Page: ${pageUrl.substringBefore('#').substringBefore('?').ifEmpty { "none" }}
     """.trimMargin() + details?.let { "\n\n```\n$it\n```" }.orEmpty()
     var lines = log
     while (true) {

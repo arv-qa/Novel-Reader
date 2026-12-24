@@ -1,5 +1,6 @@
 package com.arvqa.novelreader.extract
 
+import com.arvqa.novelreader.data.isWebUrl
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -34,8 +35,8 @@ object ChapterExtractor {
 
         val prev = chapterLink(doc, content, PREV_LATIN, PREV_CJK, "prev", if (blogger) "#blog-pager-older-link a" else null)
         val next = chapterLink(doc, content, NEXT_LATIN, NEXT_CJK, "next", if (blogger) "#blog-pager-newer-link a" else null)
-        val prevUrl = block?.prevUrl ?: prev?.absUrl("href")?.ifBlank { null }
-        val nextUrl = block?.nextUrl ?: next?.absUrl("href")?.ifBlank { null }
+        val prevUrl = block?.prevUrl ?: prev?.absUrl("href")?.takeIf(::isWebUrl)
+        val nextUrl = block?.nextUrl ?: next?.absUrl("href")?.takeIf(::isWebUrl)
         // Chapter links inside the text become the Reader's own buttons.
         listOfNotNull(prev, next).filter { it.parents().contains(content) }.forEach { it.remove() }
         val novelTitle = text(doc, if (blogger) ".header-widget h1, #header h1" else null)

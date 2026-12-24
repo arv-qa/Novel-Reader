@@ -6,6 +6,7 @@ import com.arvqa.novelreader.data.ChapterProgress
 import com.arvqa.novelreader.data.Highlight
 import com.arvqa.novelreader.data.HistoryEntry
 import com.arvqa.novelreader.data.NovelStatus
+import com.arvqa.novelreader.data.isWebUrl
 import com.arvqa.novelreader.settings.Settings
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
@@ -43,19 +44,19 @@ suspend fun importBackup(database: AppDatabase, settings: Settings, text: String
     val progressDao = database.chapterProgress()
     val progressNow = progressDao.all().associate { it.chapterUrl to it.updatedAt }
     json.optJSONArray("chapter_progress").objects().map(::progressFrom)
-        .filter { isNewer(progressNow[it.chapterUrl], it.updatedAt) }
+        .filter { isWebUrl(it.chapterUrl) && isNewer(progressNow[it.chapterUrl], it.updatedAt) }
         .forEach { progressDao.save(it) }
 
     val bookmarkDao = database.bookmarks()
     val bookmarksNow = bookmarkDao.all().first().associate { it.key to it.createdAt }
     json.optJSONArray("bookmarks").objects().map(::bookmarkFrom)
-        .filter { isNewer(bookmarksNow[it.key], it.createdAt) }
+        .filter { isWebUrl(it.url) && isNewer(bookmarksNow[it.key], it.createdAt) }
         .forEach { bookmarkDao.save(it) }
 
     val historyDao = database.history()
     val historyNow = historyDao.all().first().associate { it.url to it.visitedAt }
     json.optJSONArray("history").objects().map(::historyFrom)
-        .filter { isNewer(historyNow[it.url], it.visitedAt) }
+        .filter { isWebUrl(it.url) && isNewer(historyNow[it.url], it.visitedAt) }
         .sortedBy { it.visitedAt } // oldest first, so pruning keeps the newest
         .forEach { historyDao.record(it) }
 

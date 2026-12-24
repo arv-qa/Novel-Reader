@@ -49,6 +49,14 @@ class ChapterExtractorTest {
     }
 
     @Test
+    fun chapterLinksThatAreNotWebAddressesAreLeftOut() {
+        val page = bloggerPage.replace("/2026/11/chapter-13.html", "javascript:void(0)").replace("/2026/11/chapter-11.html", "file:///a")
+        val chapter = (ChapterExtractor.extract(page, "https://lantern.blogspot.com/c12.html") as ExtractionResult.Success).chapter
+        assertEquals(null, chapter.nextUrl)
+        assertEquals(null, chapter.prevUrl)
+    }
+
+    @Test
     fun customDomainBloggerIsDetectedByGenerator() {
         val page = bloggerPage.replace("<head>", """<head><meta name="generator" content="blogger">""")
             .replace("""class="post-body entry-content"""", """class="post-body entry-content" id="body"""")
