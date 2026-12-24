@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.Flow
  * the reader stopped, a Readium Locator as JSON, and [percent] how far that is, from 0 to 1.
  * [lastReadAt] is null until the book is opened. [status] is a
  * [com.arvqa.novelreader.library.ReadingStatus] name, or null until the reader sets one.
+ * A book added by [link] is read from a downloaded copy, which may be cleared and downloaded
+ * again unless the reader chose to [keep] it.
  */
 @Entity(tableName = "book", indices = [Index("fingerprint", unique = true)])
 data class Book(
@@ -28,6 +30,8 @@ data class Book(
     val percent: Float = 0f,
     @ColumnInfo(name = "last_read_at") val lastReadAt: Long? = null,
     val status: String? = null,
+    val link: String? = null,
+    val keep: Boolean = false,
 )
 
 @Dao
@@ -47,8 +51,8 @@ interface BookDao {
     @Insert
     suspend fun insert(book: Book): Long
 
-    @Query("UPDATE book SET uri = :uri WHERE id = :id")
-    suspend fun setUri(id: Long, uri: String)
+    @Query("UPDATE book SET uri = :uri, link = :link, keep = :keep WHERE id = :id")
+    suspend fun setFile(id: Long, uri: String, link: String?, keep: Boolean)
 
     @Query("UPDATE book SET place = :place, percent = :percent, last_read_at = :now WHERE id = :id")
     suspend fun savePlace(id: Long, place: String, percent: Float, now: Long)

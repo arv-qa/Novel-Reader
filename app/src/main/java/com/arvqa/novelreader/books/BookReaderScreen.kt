@@ -1,9 +1,11 @@
 package com.arvqa.novelreader.books
 
+import android.graphics.Bitmap
 import android.view.KeyEvent
 import android.view.View
 import android.view.Window
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -51,6 +53,7 @@ import androidx.fragment.app.FragmentContainerView
 import androidx.fragment.app.FragmentManager
 import com.arvqa.novelreader.R
 import com.arvqa.novelreader.data.BookMark
+import com.arvqa.novelreader.reader.ReadAloud
 import com.arvqa.novelreader.settings.PageTurn
 import com.arvqa.novelreader.settings.Settings
 import kotlin.math.abs
@@ -70,8 +73,10 @@ import org.readium.r2.navigator.input.TapEvent
 import org.readium.r2.navigator.preferences.ReadingProgression
 import org.readium.r2.shared.ExperimentalReadiumApi
 import org.readium.r2.shared.publication.Layout
+import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.publication.services.content.Content
 import org.readium.r2.shared.publication.services.positions
 import org.readium.r2.shared.util.AbsoluteUrl
 
@@ -79,6 +84,8 @@ private const val PAGES_TAG = "book_pages"
 private const val LAYOUT_MS = 400L
 private const val HIGHLIGHTS = "highlights"
 private const val FOUND_COLOR = 0xFFE65100.toInt()
+private const val SPOKEN_COLOR = 0xFF90A4AE.toInt()
+private const val PICTURE_WIDTH = 1600
 
 /**
  * Runs [restore], which brings back the activity's Fragments after Android closed the app,
@@ -94,7 +101,7 @@ fun dropRestoredBookPages(fragments: FragmentManager, restore: () -> Unit) {
 /**
  * The pages of [book], turned by a swipe or a tap on the left or right third, the way
  * [settings] says, from [start] or the first page. A tap in the middle shows or hides the
- * controls. Each page shown is saved in the [library] as the place in the book [bookId].
+ * controls, or a picture on its own. Each page shown is saved in the [library] as the place in the book [bookId].
  * [onLink] opens a web link.
  */
 @Composable
@@ -117,6 +124,7 @@ fun BookReaderScreen(
     var showSearch by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Long?>(null) }
     var showStyle by remember { mutableStateOf(false) }
+    var picture by remember { mutableStateOf<Bitmap?>(null) }
     // Forgotten once the controls close, as reading goes on from the new place.
     var returnTo by remember(showBars) { mutableStateOf<Locator?>(null) }
     val contents = remember(book) { contentsOf(book) }
@@ -132,6 +140,12 @@ fun BookReaderScreen(
             hideControls = { showBars.also { showBars = false } },
             onHighlight = { at, color -> mark(at, at.text.highlight.orEmpty().trim(), color) },
             onEditHighlight = { editing = it },
+            onPicture = { link ->
+                scope.launch {
+                    picture = withContext(Dispatchers.IO) { book.get(link)?.let { picture(it, PICTURE_WIDTH) } }
+                    if (picture == null) Toast.makeText(activity, "This picture can't be shown on its own", Toast.LENGTH_SHORT).show()
+                }
+            },
         )
     }
     val place by pages.fragment.currentLocator.collectAsState()
@@ -146,6 +160,35 @@ fun BookReaderScreen(
     var found by remember(showBars) { mutableStateOf<Locator?>(null) }
     LaunchedEffect(pages, found) {
         pages.fragment.applyDecorations(listOfNotNull(found?.let { Decoration("found", it, Decoration.Style.Underline(FOUND_COLOR)) }), "search")
+    }
+    // Read aloud, which goes on when the book closes: the paragraph being read is shaded and kept on screen.
+    val spokenFile = book.readingOrder.indices.firstOrNull { ReadAloud.chapter?.url == spokenUrl(bookId, it) }
+    val speaking = spokenFile != null && ReadAloud.playing
+    var spoken by remember(book) { mutableStateOf<Spoken?>(null) }
+    LaunchedEffect(book, spokenFile) {
+        if (spokenFile != null && spoken?.chapter?.url != spokenUrl(bookId, spokenFile)) spoken = spokenText(book, bookId, spokenFile, null)
+    }
+    val spokenPlace = if (spokenFile == null) null else spoken?.places?.getOrNull(ReadAloud.paragraph)
+    LaunchedEffect(pages, spokenPlace) {
+        pages.fragment.applyDecorations(listOfNotNull(spokenPlace?.let { Decoration("spoken", it, Decoration.Style.Highlight(SPOKEN_COLOR)) }), "aloud")
+        // Another chapter the reader went to meanwhile stays on screen.
+        if (speaking && spokenPlace != null && fileOf(book, place.href) == spokenFile) pages.fragment.go(spokenPlace)
+    }
+    fun readAloud() {
+        val file = fileOf(book, place.href)
+        val chapter = ReadAloud.chapter
+        if (speaking) return ReadAloud.pause(activity)
+        if (spokenFile == file && chapter != null) return ReadAloud.play(activity, chapter, ReadAloud.paragraph, saveProgress = false)
+        scope.launch {
+            val text = spokenText(book, bookId, file, chapterOf(place))
+            if (text == null) {
+                Toast.makeText(activity, "There is no text to read here", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val from = startOf(text.chapter.blocks.map { it.text }, pages.visibleText(), place.locations.progression ?: 0.0)
+            spoken = text
+            ReadAloud.play(activity, text.chapter, from, saveProgress = false)
+        }
     }
     // The bookmark on this page, which the button removes.
     val bookmark = marks.firstOrNull { mark ->
@@ -245,6 +288,8 @@ fun BookReaderScreen(
                     else scope.launch { mark(place, pages.firstLine() ?: chapterOf(place).orEmpty(), color = null) }
                 },
                 onSearch = { showSearch = true },
+                speaking = speaking,
+                onReadAloud = ::readAloud,
                 onStyle = { showStyle = true },
                 onGo = {
                     returnTo = returnTo ?: place
@@ -256,6 +301,7 @@ fun BookReaderScreen(
                 },
             )
         }
+        picture?.let { PictureScreen(it, onClose = { picture = null }) }
     }
     if (showContents) {
         ContentsSheet(
@@ -323,6 +369,8 @@ private fun Bars(
     onContents: () -> Unit,
     onBookmark: () -> Unit,
     onSearch: () -> Unit,
+    speaking: Boolean,
+    onReadAloud: () -> Unit,
     onStyle: () -> Unit,
     onGo: (Locator) -> Unit,
     onReturn: () -> Unit,
@@ -341,6 +389,12 @@ private fun Bars(
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = onSearch) {
                         Icon(painterResource(R.drawable.ic_search), contentDescription = "Search in this book")
+                    }
+                    IconButton(onClick = onReadAloud) {
+                        Icon(
+                            painterResource(if (speaking) R.drawable.ic_pause else R.drawable.ic_play_arrow),
+                            contentDescription = if (speaking) "Pause reading aloud" else "Read aloud",
+                        )
                     }
                     IconButton(onClick = onBookmark) {
                         Icon(
@@ -406,6 +460,7 @@ private class BookPages(
     hideControls: () -> Boolean,
     private val onHighlight: (Locator, color: Int) -> Unit,
     private val onEditHighlight: (id: Long) -> Unit,
+    private val onPicture: (Link) -> Unit,
 ) : EpubNavigatorFragment.Listener, EpubNavigatorFragment.PaginationListener, InputListener {
     val fragment = EpubNavigatorFactory(book).createFragmentFactory(
         initialLocator = start,
@@ -464,8 +519,10 @@ private class BookPages(
     }
 
     /** The start of the text on the page shown. */
-    suspend fun firstLine(): String? =
-        fragment.firstVisibleElementLocator()?.text?.highlight?.replace(Regex("\\s+"), " ")?.trim()?.take(120)?.ifEmpty { null }
+    suspend fun firstLine(): String? = visibleText()?.replace(Regex("\\s+"), " ")?.trim()?.take(120)?.ifEmpty { null }
+
+    /** The text of the first paragraph on the page shown. */
+    suspend fun visibleText(): String? = fragment.firstVisibleElementLocator()?.text?.highlight
 
     /** Shows the book in [style], at the same place. */
     fun show(style: BookStyle) {
@@ -543,13 +600,23 @@ private class BookPages(
 
     override fun onTap(event: TapEvent): Boolean {
         val width = fragment.publicationView.width
+        val picture = pictureAt(event)
         when {
-            !settings.pageTurning -> onMiddleTap()
+            !settings.pageTurning -> if (picture != null) onPicture(picture) else onMiddleTap()
             event.point.x < width / 3f -> turn(forward = rightToLeft)
             event.point.x > width * 2 / 3f -> turn(forward = !rightToLeft)
+            picture != null -> onPicture(picture)
             else -> onMiddleTap()
         }
         return true
+    }
+
+    /** The picture tapped, unless it fills most of the page, as a cover does, where a tap shows the controls. */
+    private fun pictureAt(event: TapEvent): Link? {
+        val target = event.targetElement ?: return null
+        val page = fragment.publicationView
+        if (target.rect.width() * target.rect.height() > 0.6f * page.width * page.height) return null
+        return (target.content as? Content.ImageElement)?.embeddedLink
     }
 
     override fun onPageChanged(pageIndex: Int, totalPages: Int, locator: Locator) {

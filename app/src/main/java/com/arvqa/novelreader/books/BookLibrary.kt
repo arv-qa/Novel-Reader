@@ -3,14 +3,16 @@ package com.arvqa.novelreader.books
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.webkit.CookieManager
+import android.webkit.WebSettings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.graphics.scale
+import com.arvqa.novelreader.browser.chromeUserAgent
 import com.arvqa.novelreader.data.Book
 import com.arvqa.novelreader.data.BookDao
 import com.arvqa.novelreader.data.BookShelfDao
@@ -18,13 +20,16 @@ import com.arvqa.novelreader.data.BookVisit
 import com.arvqa.novelreader.data.HISTORY_DAYS
 import com.arvqa.novelreader.feedback.SessionLog
 import com.arvqa.novelreader.settings.Settings
+import java.io.BufferedInputStream
 import java.io.File
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -34,8 +39,9 @@ import org.readium.r2.shared.publication.Publication
 
 /**
  * The books in the Books section: adds, finds and removes them, and keeps the reader's
- * place. Books stay in the files the reader chose; only their covers are kept here. One
- * for the whole app, so adding many books goes on while the browser shows.
+ * place. Books stay in the files the reader chose; only their covers are kept here, and
+ * copies of the books added by a link. One for the whole app, so adding many books goes on
+ * while the browser shows.
  */
 class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShelfDao, private val settings: Settings) {
     private val scope: CoroutineScope = MainScope()
@@ -48,6 +54,9 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
 
     /** What came of adding or finding books, until the reader closes it. */
     var message by mutableStateOf<String?>(null)
+
+    /** The link last added, when it gave a web page and not a book, until the reader closes the message about it. */
+    var pageLink by mutableStateOf<String?>(null)
 
     /** The id of a book to open now, because it was opened from another app or chosen again. */
     var toOpen by mutableStateOf<Long?>(null)
@@ -62,8 +71,41 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
     }
 
     /** Adds the files at [uris]. With [open], opens the one added. A single file already in the library opens too. */
-    fun add(uris: List<Uri>, open: Boolean = false) = adding {
-        val results = addAll(uris.map { it to takeAccess(it) })
+    fun add(uris: List<Uri>, open: Boolean = false) = adding("Adding") {
+        show(addAll(uris.map { it to takeAccess(it) }), open)
+    }
+
+    /** Downloads the book behind [link] and adds it. With [keep], its copy stays on the phone. */
+    fun addLink(link: String, keep: Boolean = false) = adding("Downloading") {
+        when (val got = download(link, keep)) {
+            is Download.Done -> {
+                val result = withContext(Dispatchers.IO) { addFile(got.file, "Book") }
+                val refused = if (result is AddResult.Refused) listOf("The link" to result.reason) else emptyList()
+                message = addedMessage(if (result is AddResult.Added) 1 else 0, if (result is AddResult.AlreadyHere) 1 else 0, refused)
+                show(listOf(result), open = false)
+            }
+            is Download.WebPage -> pageLink = link
+            is Download.Failed -> message = got.reason
+        }
+        SessionLog.log("Books: added a link")
+    }
+
+    /** Downloads the cleared copy of [book] again. Null once it is there, or why it can't be. */
+    suspend fun fetchAgain(book: Book): String? = busy("Downloading") { fetch(book) }
+
+    /** Protects the copy of the linked [book] from being cleared, or no longer. */
+    fun setKeep(book: Book, keep: Boolean) = adding("Saving") {
+        val to = copyFile(book.fingerprint, keep)
+        val moved = withContext(Dispatchers.IO) {
+            to.parentFile?.mkdirs()
+            File(Uri.parse(book.uri).path!!).renameTo(to)
+        }
+        dao.setFile(book.id, Uri.fromFile(to).toString(), book.link, keep)
+        if (keep && !moved) message = dao.get(book.id)?.let { fetch(it) }
+    }
+
+    /** Opens the one book added, if any, when the reader asked to [open] it or already had it. */
+    private fun show(results: List<AddResult>, open: Boolean) {
         toOpen = when (val only = results.singleOrNull()) {
             is AddResult.AlreadyHere -> only.id
             is AddResult.Added -> if (open) only.id else null
@@ -73,7 +115,7 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
     }
 
     /** Adds every EPUB in the folder [tree] and the folders inside it. */
-    fun addFolder(tree: Uri) = adding {
+    fun addFolder(tree: Uri) = adding("Adding") {
         takeAccess(tree)
         progress = "Looking for EPUB files"
         val files = withContext(Dispatchers.IO) { epubsIn(tree) }
@@ -81,11 +123,11 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
     }
 
     /** Points [book] at [uri], where the reader found its file. */
-    fun locate(book: Book, uri: Uri) = adding {
+    fun locate(book: Book, uri: Uri) = adding("Checking the file") {
         val lasting = takeAccess(uri)
         val file = withContext(Dispatchers.IO) { runCatching { read(uri, lasting) }.getOrNull() }
         if (file?.fingerprint == book.fingerprint) {
-            dao.setUri(book.id, file.uri)
+            dao.setFile(book.id, file.uri, book.link.takeIf { !lasting }, keep = false)
             toOpen = book.id
         } else {
             message = "That file isn't the same as the one you added for “${book.title}”. You can add it as a new book."
@@ -119,20 +161,105 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
     /** Whether the file at [uri] is still there and can be read. */
     fun isReadable(uri: String): Boolean = runCatching { open(Uri.parse(uri)).close() }.isSuccess
 
-    /** Runs [work] after any books already being added, showing [progress] meanwhile. */
-    private fun adding(work: suspend () -> Unit) {
-        scope.launch {
-            adding.withLock {
-                message = null
-                progress = "Adding"
+    private fun adding(doing: String, work: suspend () -> Unit) {
+        scope.launch { busy(doing, work) }
+    }
+
+    /** Runs [work] after any books already being added, showing what it is [doing] as [progress]. */
+    private suspend fun <T> busy(doing: String, work: suspend () -> T): T = adding.withLock {
+        message = null
+        progress = doing
+        try {
+            work().also { tidy() }
+        } finally {
+            progress = null
+        }
+    }
+
+    /** Deletes the copies no book uses any more, and those of linked books over the limit. */
+    private suspend fun tidy() {
+        val books = dao.all().first()
+        withContext(Dispatchers.IO) {
+            val used = books.map { it.uri }.toSet()
+            listOf(false, true).flatMap { copyFile("", it).parentFile?.listFiles().orEmpty().toList() }
+                .filter { Uri.fromFile(it).toString() !in used }
+                .forEach { it.delete() }
+            val clearable = books.filter { it.link != null && !it.keep && isCopy(it.uri) }.associate { it.id to File(Uri.parse(it.uri).path!!) }
+            // A copy just downloaded counts as used, even when its book was last read long ago.
+            val copies = books.mapNotNull { book ->
+                clearable[book.id]?.takeIf { it.exists() }?.let { Cached(book.id, it.length(), maxOf(it.lastModified(), book.lastReadAt ?: 0L)) }
+            }
+            toClear(copies).forEach { clearable.getValue(it.id).delete() }
+        }
+    }
+
+    private suspend fun fetch(book: Book): String? = when (val got = download(book.link!!, book.keep)) {
+        is Download.Done -> if (got.file.fingerprint == book.fingerprint) {
+            dao.setFile(book.id, got.file.uri, book.link, book.keep)
+            null
+        } else {
+            "The file behind the link has changed. Add the link again to read the new one."
+        }
+        is Download.WebPage -> "The link opens a web page now, not the book. You may have to sign in there first."
+        is Download.Failed -> got.reason
+    }
+
+    private sealed interface Download {
+        class Done(val file: NewFile) : Download
+
+        data object WebPage : Download
+
+        class Failed(val reason: String) : Download
+    }
+
+    /** Downloads the file behind [link] to the cache, or to where it stays with [keep]. */
+    private suspend fun download(link: String, keep: Boolean): Download {
+        val agent = chromeUserAgent(WebSettings.getDefaultUserAgent(app))
+        return withContext(Dispatchers.IO) {
+            try {
+                // With the browser's cookies, so a site the reader signed in to there gives the file.
+                val connection = connect(downloadAddress(link), agent) { CookieManager.getInstance().getCookie(it) }
                 try {
-                    work()
+                    val status = connection.responseCode
+                    val body = BufferedInputStream(if (status < 400) connection.inputStream else "".byteInputStream())
+                    body.mark(START)
+                    val start = ByteArray(START)
+                    var size = 0
+                    while (size < START) size += body.read(start, size, START - size).takeIf { it > 0 } ?: break
+                    body.reset()
+                    when (answer(status, connection.contentType, start.copyOf(size))) {
+                        Answer.File -> {
+                            val total = connection.contentLengthLong
+                            if (total > MAX_FILE_BYTES) return@withContext Download.Failed("The file is too large.")
+                            keepCopy(Counted(body) { progress = downloaded(it, total) }, link, keep)
+                                ?.let { Download.Done(it) } ?: Download.Failed("The file is too large.")
+                        }
+                        Answer.WebPage -> Download.WebPage
+                        Answer.Error -> Download.Failed(if (status == 404) "There is no file at this link." else "The site answered with error $status.")
+                    }
                 } finally {
-                    progress = null
+                    connection.disconnect()
                 }
+            } catch (e: Exception) {
+                // A mistyped address fails in other ways than a lost connection.
+                SessionLog.log("Books: ${e.javaClass.simpleName} while downloading")
+                Download.Failed("The book couldn't be downloaded. Check the link and your internet connection.")
             }
         }
     }
+
+    /** Tells [onMegabyte] how many bytes have been read, once for each megabyte. */
+    private class Counted(from: InputStream, private val onMegabyte: (Long) -> Unit) : FilterInputStream(from) {
+        private var count = 0L
+
+        override fun read(to: ByteArray, offset: Int, length: Int): Int = super.read(to, offset, length).also {
+            val before = count
+            if (it > 0) count += it
+            if (count / MB != before / MB) onMegabyte(count)
+        }
+    }
+
+    private fun downloaded(done: Long, total: Long) = "Downloaded ${done / MB}" + (if (total > 0) " of ${total / MB}" else "") + " MB"
 
     /** Adds [files], each with whether it can be read again later, and sums up in [message]. */
     private suspend fun addAll(files: List<Pair<Uri, Boolean>>): List<AddResult> {
@@ -159,6 +286,10 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
             // Another app reads the file for us, and may fail in any way.
             return AddResult.Refused("the file can't be read")
         } ?: return AddResult.Refused("the file is too large")
+        return addFile(file, name)
+    }
+
+    private suspend fun addFile(file: NewFile, name: String): AddResult {
         val result = addBook(dao, file, ::isReadable, System.currentTimeMillis()) { inspect(file, name) }
         val kept = when (result) {
             is AddResult.Added -> true
@@ -172,17 +303,24 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
     /** Reads the file at [uri] once for its fingerprint, and copies it to the cache unless [lasting]. Null when it is too large. */
     private fun read(uri: Uri, lasting: Boolean): NewFile? {
         if (lasting) return open(uri).use { fingerprint(it) }?.let { NewFile(it, uri.toString(), lasting = true) }
-        val folder = File(app.cacheDir, "books").apply { mkdirs() }
-        val copy = File(folder, "new.part")
+        return open(uri).use { keepCopy(it) }
+    }
+
+    /** Copies the file [from] another app or a [link]. Null when it is too large. */
+    private fun keepCopy(from: InputStream, link: String? = null, keep: Boolean = false): NewFile? {
+        val copy = copyFile("new", keep).apply { parentFile?.mkdirs() }
         try {
-            val fingerprint = open(uri).use { from -> copy.outputStream().use { fingerprint(from, it) } } ?: return null
-            val kept = File(folder, "$fingerprint.epub")
+            val fingerprint = copy.outputStream().use { fingerprint(from, it) } ?: return null
+            val kept = copyFile(fingerprint, keep)
             if (!copy.renameTo(kept)) throw IOException("The copy can't be kept")
-            return NewFile(fingerprint, Uri.fromFile(kept).toString(), lasting = false)
+            return NewFile(fingerprint, Uri.fromFile(kept).toString(), lasting = false, link = link, keep = keep)
         } finally {
             copy.delete()
         }
     }
+
+    /** Where the app keeps its copy of a book. Android may clear the cache, but not the folder for books to [keep]. */
+    private fun copyFile(fingerprint: String, keep: Boolean) = File(if (keep) app.noBackupFilesDir else app.cacheDir, "books/$fingerprint.epub")
 
     private fun open(uri: Uri): InputStream = resolver.openInputStream(uri) ?: throw IOException("No file")
 
@@ -217,16 +355,7 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
     /** The book's cover, no larger than the library shows it, or null when it has none that can be drawn. */
     private suspend fun coverIn(book: Publication): Bitmap? {
         val cover = book.linkWithRel("cover")?.let(book::get) ?: return null
-        val size = cover.length().getOrNull() ?: return null
-        if (size > MAX_COVER_BYTES) return null
-        val bytes = cover.read().getOrNull() ?: return null
-        // Measured first, as a small file can hold a picture too big for memory.
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-        if (options.outWidth <= 0 || options.outHeight <= 0) return null
-        options.inJustDecodeBounds = false
-        options.inSampleSize = Integer.highestOneBit(maxOf(options.outWidth / COVER_WIDTH, options.outHeight / (COVER_WIDTH * 2), 1))
-        val picture = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+        val picture = picture(cover, COVER_WIDTH) ?: return null
         if (picture.width <= COVER_WIDTH) return picture
         return picture.scale(COVER_WIDTH, (picture.height * COVER_WIDTH / picture.width).coerceAtLeast(1))
     }
@@ -285,4 +414,7 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
 
 const val EPUB_TYPE = "application/epub+zip"
 private const val COVER_WIDTH = 480
-private const val MAX_COVER_BYTES = 30L * 1024 * 1024
+private const val MB = 1024L * 1024
+
+/** How much of a download is looked at to tell what it is. */
+private const val START = 1024

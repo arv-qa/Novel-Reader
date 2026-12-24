@@ -108,6 +108,7 @@ fun BooksScreen(library: BookLibrary, settings: Settings, onBrowser: () -> Unit,
             openId = id
         },
         onBrowser = onBrowser,
+        onLink = onLink,
         modifier = modifier,
     )
     openId?.let { OpenBook(it, openAt, library, settings, onLink, onClose = { openId = null }, modifier = modifier) }
@@ -123,16 +124,26 @@ private fun OpenBook(id: Long, place: String?, library: BookLibrary, settings: S
     var reading by remember(id) { mutableStateOf<Reading?>(null) }
     var missing by remember(id) { mutableStateOf<Book?>(null) }
     var failure by remember(id) { mutableStateOf<String?>(null) }
+    // The link of a book that couldn't be downloaded again, to try in the browser.
+    var link by remember(id) { mutableStateOf<String?>(null) }
     val locate = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         missing?.let { if (uri != null) library.locate(it, uri) }
         onClose()
     }
 
     LaunchedEffect(id) {
-        val book = library.dao.get(id) ?: return@LaunchedEffect onClose()
+        var book = library.dao.get(id) ?: return@LaunchedEffect onClose()
         if (!withContext(Dispatchers.IO) { library.isReadable(book.uri) }) {
-            missing = book
-            return@LaunchedEffect
+            if (book.link == null) {
+                missing = book
+                return@LaunchedEffect
+            }
+            library.fetchAgain(book)?.let { reason ->
+                link = book.link
+                failure = reason
+                return@LaunchedEffect
+            }
+            book = library.dao.get(id) ?: return@LaunchedEffect onClose()
         }
         when (val result = openBook(context, Uri.parse(book.uri))) {
             is OpenResult.Opened -> reading = Reading(
@@ -159,7 +170,10 @@ private fun OpenBook(id: Long, place: String?, library: BookLibrary, settings: S
     }
     BackHandler(onBack = onClose)
     Surface(modifier.fillMaxSize()) {
-        Box(contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            CircularProgressIndicator()
+            library.progress?.let { Text(it, modifier = Modifier.padding(16.dp)) }
+        }
     }
     missing?.let { book ->
         AlertDialog(
@@ -176,12 +190,20 @@ private fun OpenBook(id: Long, place: String?, library: BookLibrary, settings: S
             title = { Text("Can't open the book") },
             text = { Text(reason) },
             confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+            dismissButton = {
+                link?.let {
+                    TextButton(onClick = {
+                        onClose()
+                        onLink(it)
+                    }) { Text("Open in browser") }
+                }
+            },
         )
     }
 }
 
 @Composable
-private fun LibraryScreen(library: BookLibrary, settings: Settings, onOpen: (id: Long, place: String?) -> Unit, onBrowser: () -> Unit, modifier: Modifier) {
+private fun LibraryScreen(library: BookLibrary, settings: Settings, onOpen: (id: Long, place: String?) -> Unit, onBrowser: () -> Unit, onLink: (String) -> Unit, modifier: Modifier) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     // Null until the library has loaded, so it doesn't look empty for a moment.
     val all by remember { library.dao.all() }.collectAsState(null)
@@ -216,6 +238,20 @@ private fun LibraryScreen(library: BookLibrary, settings: Settings, onOpen: (id:
             onDismissRequest = { library.message = null },
             text = { Text(message) },
             confirmButton = { TextButton(onClick = { library.message = null }) { Text("OK") } },
+        )
+    }
+    library.pageLink?.let { link ->
+        AlertDialog(
+            onDismissRequest = { library.pageLink = null },
+            title = { Text("This link opens a web page") },
+            text = { Text("Open it in the browser, sign in if it asks, and tap the site's own Download button. The app then offers to add the book.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    library.pageLink = null
+                    onLink(link)
+                }) { Text("Open in browser") }
+            },
+            dismissButton = { TextButton(onClick = { library.pageLink = null }) { Text("Cancel") } },
         )
     }
 }
@@ -261,7 +297,7 @@ private fun BooksTab(all: List<Book>?, library: BookLibrary, settings: Settings,
         }
         if (all != null && books.isEmpty()) {
             Text(
-                if (everything) "Tap Add to choose EPUB files on your phone. They stay where they are." else "No books match.",
+                if (everything) "Tap Add to choose EPUB files on your phone, which stay where they are, or to paste a link to one." else "No books match.",
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(32.dp),
             )
@@ -358,6 +394,7 @@ private val EPUB_TYPES = arrayOf(EPUB_TYPE, "application/octet-stream")
 @Composable
 private fun AddButton(library: BookLibrary) {
     var open by remember { mutableStateOf(false) }
+    var linking by remember { mutableStateOf(false) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) library.add(it) }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(library::addFolder) }
     Box(Modifier.padding(end = 8.dp)) {
@@ -378,8 +415,45 @@ private fun AddButton(library: BookLibrary) {
                     folder.launch(null)
                 },
             )
+            DropdownMenuItem(
+                text = { Text("Link") },
+                onClick = {
+                    open = false
+                    linking = true
+                },
+            )
         }
     }
+    if (linking) LinkDialog(onAdd = library::addLink, onDismiss = { linking = false })
+}
+
+@Composable
+private fun LinkDialog(onAdd: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    val link = linkIn(text)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add a book by link") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = text, onValueChange = { text = it }, placeholder = { Text("Paste the link") }, singleLine = true)
+                Text(
+                    "The address of an EPUB file, or its share link from Google Drive, Dropbox or OneDrive. Share it with “Anyone with the link” first.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    link?.let(onAdd)
+                },
+                enabled = link != null,
+            ) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** A button that shows the [picked] one of [options] and opens a menu to change it. */
@@ -476,6 +550,16 @@ private fun BookMenu(book: Book, library: BookLibrary, open: Boolean, onOrganise
                 onOrganise()
             },
         )
+        if (book.link != null) {
+            DropdownMenuItem(
+                text = { Text("Keep on phone") },
+                trailingIcon = { Switch(checked = book.keep, onCheckedChange = null) },
+                onClick = {
+                    onClose()
+                    library.setKeep(book, !book.keep)
+                },
+            )
+        }
         DropdownMenuItem(
             text = { Text("Locate the file") },
             onClick = {
@@ -495,7 +579,7 @@ private fun BookMenu(book: Book, library: BookLibrary, open: Boolean, onOrganise
         AlertDialog(
             onDismissRequest = { removing = false },
             title = { Text("Remove “${book.title}”?") },
-            text = { Text("Your place, bookmarks and highlights in it are lost. The EPUB file itself is not deleted.") },
+            text = { Text("Your place, bookmarks and highlights in it are lost. " + (if (book.link == null) "The EPUB file itself is not deleted." else "The downloaded copy is deleted.")) },
             confirmButton = {
                 TextButton(onClick = {
                     removing = false

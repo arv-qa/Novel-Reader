@@ -61,6 +61,21 @@ class AddBookTest {
     }
 
     @Test
+    fun aLinkIsKeptUntilThePhoneHasTheFile() {
+        val copy = "file:///cache/a.epub"
+        readable += copy
+        add("a", copy, lasting = false)
+        runBlocking { addBook(dao, NewFile("a", copy, lasting = false, link = "https://a.com/a"), { it in readable }, now = 6) { error("Known") } }
+        assertEquals("https://a.com/a", dao.books.single().link)
+        // Cleared, then shared from another app.
+        readable.clear()
+        add("a", copy, lasting = false)
+        assertEquals("https://a.com/a", dao.books.single().link)
+        add("a", "content://one")
+        assertNull(dao.books.single().link)
+    }
+
+    @Test
     fun fingerprintsTellFilesApartAndRefuseLargeOnes() {
         val file = ByteArray(200_000) { it.toByte() }
         val copy = ByteArrayOutputStream()
@@ -99,7 +114,8 @@ private class FakeBookDao : BookDao {
     override suspend fun withFingerprint(fingerprint: String) = books.firstOrNull { it.fingerprint == fingerprint }
     override suspend fun at(uri: String) = books.firstOrNull { it.uri == uri }
     override suspend fun insert(book: Book): Long = (books.size + 1L).also { books += book.copy(id = it) }
-    override suspend fun setUri(id: Long, uri: String) = books.replaceAll { if (it.id == id) it.copy(uri = uri) else it }
+    override suspend fun setFile(id: Long, uri: String, link: String?, keep: Boolean) =
+        books.replaceAll { if (it.id == id) it.copy(uri = uri, link = link, keep = keep) else it }
     override suspend fun savePlace(id: Long, place: String, percent: Float, now: Long) =
         books.replaceAll { if (it.id == id) it.copy(place = place, percent = percent, lastReadAt = now) else it }
     override suspend fun setStatus(id: Long, status: String) = books.replaceAll { if (it.id == id) it.copy(status = status) else it }
