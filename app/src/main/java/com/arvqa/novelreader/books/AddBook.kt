@@ -12,9 +12,10 @@ const val MAX_UNPACKED_BYTES = 1024L * 1024 * 1024
 
 /**
  * A file to add. [lasting] files can be read again after the phone restarts. The others
- * come from apps that share a file only once, so [uri] is a copy in the app's cache.
+ * come from apps that share a file only once, so [uri] is a copy in the app's cache,
+ * as it is for a file downloaded from [link]. Such a copy stays on the phone with [keep].
  */
-class NewFile(val fingerprint: String, val uri: String, val lasting: Boolean)
+class NewFile(val fingerprint: String, val uri: String, val lasting: Boolean, val link: String? = null, val keep: Boolean = false)
 
 /** What opening a file to add it found out. */
 sealed interface Inspected {
@@ -33,7 +34,8 @@ sealed interface AddResult {
 
 /**
  * Adds [file] to the library once [inspect] has opened it. A book already there keeps its
- * place, and moves to [file] when its own file is no longer [readable] or was only a copy.
+ * place, and moves to [file] when its own file is no longer [readable] or was only a copy,
+ * which a link makes better too, as the book can then be downloaded again.
  */
 internal suspend fun addBook(
     dao: BookDao,
@@ -43,13 +45,21 @@ internal suspend fun addBook(
     inspect: suspend () -> Inspected,
 ): AddResult {
     dao.withFingerprint(file.fingerprint)?.let { here ->
-        if (!readable(here.uri) || (file.lasting && isCopy(here.uri))) dao.setUri(here.id, file.uri)
+        val better = isCopy(here.uri) && (file.lasting || (file.link != null && here.link == null))
+        if (better || !readable(here.uri)) {
+            dao.setFile(here.id, file.uri, link = file.link ?: here.link.takeIf { !file.lasting }, keep = file.keep)
+        }
         return AddResult.AlreadyHere(here.id)
     }
     return when (val found = inspect()) {
         is Inspected.Refused -> AddResult.Refused(found.reason)
         is Inspected.Readable -> AddResult.Added(
-            dao.insert(Book(fingerprint = file.fingerprint, uri = file.uri, title = found.title, author = found.author, addedAt = now)),
+            dao.insert(
+                Book(
+                    fingerprint = file.fingerprint, uri = file.uri, title = found.title, author = found.author, addedAt = now,
+                    link = file.link, keep = file.keep,
+                ),
+            ),
         )
     }
 }

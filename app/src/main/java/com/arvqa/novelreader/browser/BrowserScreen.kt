@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -80,6 +81,7 @@ import com.arvqa.novelreader.feedback.feedbackUrl
 import com.arvqa.novelreader.about.AboutScreen
 import com.arvqa.novelreader.backup.exportBackup
 import com.arvqa.novelreader.backup.importBackup
+import com.arvqa.novelreader.books.isEpubDownload
 import com.arvqa.novelreader.home.HomeBanner
 import com.arvqa.novelreader.home.RecentSiteIcons
 import com.arvqa.novelreader.home.RecentSites
@@ -113,7 +115,8 @@ import java.net.URLEncoder
  * Each tab has its own WebView; the page area shows the selected tab's.
  * [downloads] is the offline library of whole novels. [onBooks] opens the Books section,
  * which covers this one while [shown] is false. A link in a book opens here through [link],
- * and [onLinkOpened] is called once it has.
+ * and [onLinkOpened] is called once it has. An EPUB the reader downloads here goes to
+ * Books with [onAddBook].
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -126,6 +129,7 @@ fun BrowserScreen(
     onBooks: () -> Unit,
     link: String?,
     onLinkOpened: () -> Unit,
+    onAddBook: (url: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val progress = database.chapterProgress()
@@ -141,6 +145,8 @@ fun BrowserScreen(
     var showLibrary by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showTabs by remember { mutableStateOf(false) }
+    // The EPUB a page wants to download, while the app asks whether to add it to Books.
+    var epub by remember { mutableStateOf<String?>(null) }
     // The Download chapters screen is open for the chapter list at this address, with the novel's name.
     var download by remember { mutableStateOf<Pair<String, String?>?>(null) }
     // The Downloads screen is open. A chapter opened from it stays open over it, so Back returns to it.
@@ -453,6 +459,13 @@ fun BrowserScreen(
                 linkMenu = LinkMenu(hit.extra!!, fromPage = true)
                 true
             }
+            // Not in an incognito tab, as the book would stay in the library.
+            if (!tab.incognito) {
+                setDownloadListener { url, _, disposition, type, _ ->
+                    if (!isEpubDownload(url, disposition, type)) return@setDownloadListener
+                    if (isWebUrl(url)) epub = url else Toast.makeText(context, "This site's download can't be added to Books", Toast.LENGTH_LONG).show()
+                }
+            }
             tab.client = pageClient
             val saved = tab.savedState
             tab.savedState = null
@@ -760,6 +773,21 @@ fun BrowserScreen(
             )
         }
     }
+    epub?.let { url ->
+        AlertDialog(
+            onDismissRequest = { epub = null },
+            title = { Text("Add to Books?") },
+            text = { Text("This download is an EPUB book. The app can keep a copy and add it to your library.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    epub = null
+                    onAddBook(url)
+                }) { Text("Add to Books") }
+            },
+            dismissButton = { TextButton(onClick = { epub = null }) { Text("Cancel") } },
+        )
+    }
+
     linkMenu?.let { menu ->
         LinkSheet(
             menu.url,

@@ -67,6 +67,11 @@ class MainActivity : FragmentActivity() {
                         onBooks = { app.settings.inBooks = true },
                         link = link,
                         onLinkOpened = { link = null },
+                        onAddBook = {
+                            app.settings.inBooks = true
+                            // The address behind a Download button often works only for a while.
+                            app.books.addLink(it, keep = true)
+                        },
                         modifier = Modifier.padding(padding),
                     )
                     if (app.settings.inBooks) {
