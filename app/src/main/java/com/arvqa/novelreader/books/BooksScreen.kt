@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import com.arvqa.novelreader.R
 import com.arvqa.novelreader.data.Book
 import com.arvqa.novelreader.data.HISTORY_DAYS
+import com.arvqa.novelreader.feedback.SessionLog
 import com.arvqa.novelreader.library.ReadingStatus
 import com.arvqa.novelreader.library.matches
 import com.arvqa.novelreader.library.searchWords
@@ -145,7 +146,10 @@ private fun OpenBook(id: Long, place: String?, library: BookLibrary, settings: S
             }
             book = library.dao.get(id) ?: return@LaunchedEffect onClose()
         }
-        when (val result = openBook(context, Uri.parse(book.uri))) {
+        val start = System.currentTimeMillis()
+        val opened = openBook(context, Uri.parse(book.uri))
+        SessionLog.log("Book: ${(opened as? OpenResult.Failed)?.reason ?: "opened"} in ${System.currentTimeMillis() - start} ms")
+        when (val result = opened) {
             is OpenResult.Opened -> reading = Reading(
                 result.book,
                 // The file may have changed since, and lost the chapter.

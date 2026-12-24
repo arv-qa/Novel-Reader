@@ -12,11 +12,13 @@ import java.security.MessageDigest
 data class SavedChapter(val url: String, val novelTitle: String?, val chapterTitle: String?, val savedAt: Long)
 
 /**
- * Chapters the reader saved to read offline, one text file each in [dir], named by a hash
+ * Chapters the reader saved to read offline, one text file each in the folder that
+ * [find] gives, named by a hash
  * of the chapter's normalized address. Nothing is saved unless the reader asks. The
  * methods read and write files, so call them off the main thread.
  */
-class OfflineChapters(private val dir: File) {
+class OfflineChapters(find: () -> File) {
+    private val dir by lazy(find)
     private val list = MutableStateFlow<List<SavedChapter>>(emptyList())
 
     /** The saved chapters, newest first, once [load] has read them. */

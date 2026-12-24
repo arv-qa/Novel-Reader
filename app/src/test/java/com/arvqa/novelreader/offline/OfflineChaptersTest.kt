@@ -37,7 +37,7 @@ class OfflineChaptersTest {
 
     @Test
     fun saveGetAndRemove() {
-        val store = OfflineChapters(folder.root)
+        val store = OfflineChapters { folder.root }
         store.save(chapter(12), now = 1)
         store.save(chapter(13), now = 2)
         // The same chapter reached by another address is one saved chapter.
@@ -50,7 +50,7 @@ class OfflineChaptersTest {
         assertNull(store.get(chapter(12).url))
 
         // A new store reads what was saved before.
-        val reopened = OfflineChapters(folder.root).apply { load() }
+        val reopened = OfflineChapters { folder.root }.apply { load() }
         assertEquals(listOf(chapter(13).url), reopened.saved.value.map { it.url })
     }
 }

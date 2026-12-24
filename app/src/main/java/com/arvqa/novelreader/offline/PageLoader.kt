@@ -167,6 +167,7 @@ class PageLoader(private val app: NovelReaderApp) {
                 // Not the browser's own retry: the downloader retries with its pacing.
             }
         }
+        pageClient.log = {} // The downloader logs how each chapter went.
         pageClient.onPageFinished = { startSettling(waiting) }
         // An error that isn't the site's own answer means no connection.
         pageClient.onPageError = { if (it != null && status == 200) status = 0 }

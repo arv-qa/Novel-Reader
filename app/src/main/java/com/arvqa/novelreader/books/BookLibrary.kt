@@ -20,6 +20,7 @@ import com.arvqa.novelreader.data.BookVisit
 import com.arvqa.novelreader.data.HISTORY_DAYS
 import com.arvqa.novelreader.feedback.SessionLog
 import com.arvqa.novelreader.settings.Settings
+import com.arvqa.novelreader.storage.AppFolder
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FilterInputStream
@@ -43,7 +44,7 @@ import org.readium.r2.shared.publication.Publication
  * copies of the books added by a link. One for the whole app, so adding many books goes on
  * while the browser shows.
  */
-class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShelfDao, private val settings: Settings) {
+class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShelfDao, private val settings: Settings, private val folder: AppFolder) {
     private val scope: CoroutineScope = MainScope()
     private val adding = Mutex()
     private val resolver = app.contentResolver
@@ -95,12 +96,13 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
 
     /** Protects the copy of the linked [book] from being cleared, or no longer. */
     fun setKeep(book: Book, keep: Boolean) = adding("Saving") {
-        val to = copyFile(book.fingerprint, keep)
-        val moved = withContext(Dispatchers.IO) {
-            to.parentFile?.mkdirs()
-            File(Uri.parse(book.uri).path!!).renameTo(to)
+        val (file, moved) = withContext(Dispatchers.IO) {
+            val from = File(Uri.parse(book.uri).path!!)
+            val to = copyFile(book.fingerprint, keep)
+            // Copied, as versions before 6.1.0 kept it in private storage, which a file can't be renamed out of.
+            Pair(to, from == to || runCatching { from.copyTo(to, overwrite = true) }.onSuccess { from.delete() }.isSuccess)
         }
-        dao.setFile(book.id, Uri.fromFile(to).toString(), book.link, keep)
+        dao.setFile(book.id, Uri.fromFile(file).toString(), book.link, keep)
         if (keep && !moved) message = dao.get(book.id)?.let { fetch(it) }
     }
 
@@ -182,7 +184,9 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
         val books = dao.all().first()
         withContext(Dispatchers.IO) {
             val used = books.map { it.uri }.toSet()
-            listOf(false, true).flatMap { copyFile("", it).parentFile?.listFiles().orEmpty().toList() }
+            // Versions before 6.1.0 kept the copies in private storage.
+            listOf(folder.cachedBooks, folder.keptBooks, File(app.cacheDir, "books"), File(app.noBackupFilesDir, "books"))
+                .flatMap { it.listFiles().orEmpty().toList() }
                 .filter { Uri.fromFile(it).toString() !in used }
                 .forEach { it.delete() }
             val clearable = books.filter { it.link != null && !it.keep && isCopy(it.uri) }.associate { it.id to File(Uri.parse(it.uri).path!!) }
@@ -244,7 +248,7 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
                 }
             } catch (e: Exception) {
                 // A mistyped address fails in other ways than a lost connection.
-                SessionLog.log("Books: ${e.javaClass.simpleName} while downloading")
+                SessionLog.log("Books: ${e.javaClass.simpleName} while downloading", e)
                 Download.Failed("The book couldn't be downloaded. Check the link and your internet connection.")
             }
         }
@@ -286,6 +290,7 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
             read(uri, lasting)
         } catch (e: Exception) {
             // Another app reads the file for us, and may fail in any way.
+            SessionLog.log("Books: ${e.javaClass.simpleName} while reading a file", e)
             return AddResult.Refused("the file can't be read")
         } ?: return AddResult.Refused("the file is too large")
         return addFile(file, name)
@@ -322,8 +327,8 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
         }
     }
 
-    /** Where the app keeps its copy of a book. Android may clear the cache, but not the folder for books to [keep]. */
-    private fun copyFile(fingerprint: String, keep: Boolean) = File(if (keep) app.noBackupFilesDir else app.cacheDir, "books/$fingerprint.epub")
+    /** Where the app keeps its copy of a book. [tidy] clears the cache, but not the folder for books to [keep]. */
+    private fun copyFile(fingerprint: String, keep: Boolean) = File(if (keep) folder.keptBooks else folder.cachedBooks, "$fingerprint.epub")
 
     private fun open(uri: Uri): InputStream = resolver.openInputStream(uri) ?: throw IOException("No file")
 
@@ -349,7 +354,7 @@ class BookLibrary(private val app: Context, val dao: BookDao, val shelf: BookShe
         }
     } catch (e: RuntimeException) {
         // A badly made book can trip the EPUB engine.
-        SessionLog.log("Book: ${e.javaClass.simpleName} while checking a file")
+        SessionLog.log("Book: ${e.javaClass.simpleName} while checking a file", e)
         Inspected.Refused("this book is damaged")
     }
 

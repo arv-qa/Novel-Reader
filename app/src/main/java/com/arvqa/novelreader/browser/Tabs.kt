@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.webkit.ScriptHandler
+import com.arvqa.novelreader.feedback.SessionLog
 
 /**
  * One browser tab. Its [webView] is null until the tab is shown, and again after it is
@@ -33,6 +34,11 @@ class Tab(url: String = "", val incognito: Boolean = false) {
 
     /** Opens Reader Mode when the page that is loading has finished. */
     var readAfterLoad = false
+
+    /** Logs what happens in this tab, unless it is [incognito], which leaves nothing on the phone. */
+    fun log(message: String) {
+        if (!incognito) SessionLog.log(message)
+    }
 }
 
 /**

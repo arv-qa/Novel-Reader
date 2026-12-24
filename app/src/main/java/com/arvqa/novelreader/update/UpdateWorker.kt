@@ -29,11 +29,12 @@ class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context,
         val (release, etag) = try {
             latestRelease(prefs.getString("etag", null))
         } catch (e: IOException) {
-            SessionLog.log("Update check failed: ${e.javaClass.simpleName}: ${e.message}")
+            SessionLog.log("Update check failed: ${e.javaClass.simpleName}: ${e.message}", e)
             null
         } ?: return Result.success() // Unchanged since the last check, or offline: try again tomorrow.
         val current = applicationContext.packageManager
             .getPackageInfo(applicationContext.packageName, 0).versionName.orEmpty()
+        SessionLog.log("Update check: latest is ${release.tag}")
         if (isNewer(release.tag, current) && prefs.getString("notified", null) != release.tag) {
             notify(release)
             prefs.edit().putString("notified", release.tag).apply()
