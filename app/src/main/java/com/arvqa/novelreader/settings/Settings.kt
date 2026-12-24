@@ -142,6 +142,16 @@ class Settings(context: Context) {
             prefs.edit().putBoolean(BOOKS_AS_LIST, value).apply()
         }
 
+    private var bookHistoryEnabledState by mutableStateOf(prefs.getBoolean(BOOK_HISTORY_ENABLED, true))
+
+    /** The books read each day are recorded in the Books history. */
+    var bookHistoryEnabled: Boolean
+        get() = bookHistoryEnabledState
+        set(value) {
+            bookHistoryEnabledState = value
+            prefs.edit().putBoolean(BOOK_HISTORY_ENABLED, value).apply()
+        }
+
     private var inBooksState by mutableStateOf(prefs.getBoolean(IN_BOOKS, false))
 
     /** The Books section shows instead of the browser. The app opens in the one used last, so this isn't in backups. */
@@ -231,6 +241,7 @@ class Settings(context: Context) {
         .put(BOOK_STYLE, bookStyle.toJson())
         .put(BOOK_SORT, bookSort.name)
         .put(BOOKS_AS_LIST, booksAsList)
+        .put(BOOK_HISTORY_ENABLED, bookHistoryEnabled)
         .put(FULL_SCREEN, fullScreen)
         .put(DOWNLOAD_ON_WIFI_ONLY, downloadOnWifiOnly)
         .put(HISTORY_ENABLED, historyEnabled)
@@ -251,6 +262,7 @@ class Settings(context: Context) {
         json.optJSONObject(BOOK_STYLE)?.let { bookStyle = BookStyle.from(it) }
         bookSort = enumOr(json.optString(BOOK_SORT), bookSort)
         booksAsList = json.optBoolean(BOOKS_AS_LIST, booksAsList)
+        bookHistoryEnabled = json.optBoolean(BOOK_HISTORY_ENABLED, bookHistoryEnabled)
         fullScreen = json.optBoolean(FULL_SCREEN, fullScreen)
         downloadOnWifiOnly = json.optBoolean(DOWNLOAD_ON_WIFI_ONLY, downloadOnWifiOnly)
         historyEnabled = json.optBoolean(HISTORY_ENABLED, historyEnabled)
@@ -273,6 +285,7 @@ class Settings(context: Context) {
         const val BOOK_STYLE = "book_style"
         const val BOOK_SORT = "book_sort"
         const val BOOKS_AS_LIST = "books_as_list"
+        const val BOOK_HISTORY_ENABLED = "book_history_enabled"
         const val IN_BOOKS = "in_books"
         const val FULL_SCREEN = "full_screen"
         const val DOWNLOAD_ON_WIFI_ONLY = "download_on_wifi_only"

@@ -8,7 +8,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,21 +22,29 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,6 +52,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -58,13 +69,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.arvqa.novelreader.R
 import com.arvqa.novelreader.data.Book
+import com.arvqa.novelreader.data.HISTORY_DAYS
+import com.arvqa.novelreader.library.ReadingStatus
 import com.arvqa.novelreader.library.matches
 import com.arvqa.novelreader.library.searchWords
 import com.arvqa.novelreader.settings.Settings
 import java.io.File
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 
@@ -76,22 +91,34 @@ import org.readium.r2.shared.publication.Publication
 fun BooksScreen(library: BookLibrary, settings: Settings, onBrowser: () -> Unit, onLink: (String) -> Unit, modifier: Modifier = Modifier) {
     // Kept when Android closes the app, so the book is open again on return.
     var openId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Where to open it, for a bookmark or a day in the history, instead of where the reader stopped.
+    var openAt by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(library.toOpen) {
-        openId = library.toOpen ?: return@LaunchedEffect
+        val id = library.toOpen ?: return@LaunchedEffect
+        openAt = null
+        openId = id
         library.toOpen = null
     }
 
     BackHandler(onBack = onBrowser)
-    LibraryScreen(library, settings, onOpen = { openId = it.id }, onBrowser = onBrowser, modifier = modifier)
-    openId?.let { OpenBook(it, library, settings, onLink, onClose = { openId = null }, modifier = modifier) }
+    LibraryScreen(
+        library, settings,
+        onOpen = { id, place ->
+            openAt = place
+            openId = id
+        },
+        onBrowser = onBrowser,
+        modifier = modifier,
+    )
+    openId?.let { OpenBook(it, openAt, library, settings, onLink, onClose = { openId = null }, modifier = modifier) }
 }
 
 /** An opened book and where to start in it. */
 private class Reading(val book: Publication, val start: Locator?)
 
-/** Opens the book [id] over the library and shows its pages, or says why it can't. */
+/** Opens the book [id] over the library, at [place] or where the reader stopped, and shows its pages, or says why it can't. */
 @Composable
-private fun OpenBook(id: Long, library: BookLibrary, settings: Settings, onLink: (String) -> Unit, onClose: () -> Unit, modifier: Modifier) {
+private fun OpenBook(id: Long, place: String?, library: BookLibrary, settings: Settings, onLink: (String) -> Unit, onClose: () -> Unit, modifier: Modifier) {
     val context = LocalContext.current
     var reading by remember(id) { mutableStateOf<Reading?>(null) }
     var missing by remember(id) { mutableStateOf<Book?>(null) }
@@ -111,7 +138,7 @@ private fun OpenBook(id: Long, library: BookLibrary, settings: Settings, onLink:
             is OpenResult.Opened -> reading = Reading(
                 result.book,
                 // The file may have changed since, and lost the chapter.
-                book.place?.let { Locator.fromJSON(JSONObject(it)) }?.takeIf { result.book.linkWithHref(it.href) != null },
+                (place ?: book.place)?.let(::placeFrom)?.takeIf { result.book.linkWithHref(it.href) != null },
             )
             is OpenResult.Failed -> failure = result.reason
         }
@@ -123,8 +150,7 @@ private fun OpenBook(id: Long, library: BookLibrary, settings: Settings, onLink:
             onDispose { current.book.close() }
         }
         BookReaderScreen(
-            current.book, current.start, settings,
-            onPlace = { library.savePlace(id, it) },
+            id, current.book, current.start, library, settings,
             onLink = onLink,
             onClose = onClose,
             modifier = modifier,
@@ -155,13 +181,10 @@ private fun OpenBook(id: Long, library: BookLibrary, settings: Settings, onLink:
 }
 
 @Composable
-private fun LibraryScreen(library: BookLibrary, settings: Settings, onOpen: (Book) -> Unit, onBrowser: () -> Unit, modifier: Modifier) {
+private fun LibraryScreen(library: BookLibrary, settings: Settings, onOpen: (id: Long, place: String?) -> Unit, onBrowser: () -> Unit, modifier: Modifier) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     // Null until the library has loaded, so it doesn't look empty for a moment.
     val all by remember { library.dao.all() }.collectAsState(null)
-    var query by rememberSaveable { mutableStateOf("") }
-    val words = searchWords(query)
-    val books = sorted(all.orEmpty().filter { matches(words, it.title, it.author) }, settings.bookSort)
-    val last = all.orEmpty().filter { it.lastReadAt != null }.maxByOrNull { it.lastReadAt!! }
 
     Surface(modifier.fillMaxSize()) {
         Column {
@@ -172,43 +195,19 @@ private fun LibraryScreen(library: BookLibrary, settings: Settings, onOpen: (Boo
                 Text("Books", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 AddButton(library)
             }
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("Search by title or author") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-            Row(Modifier.padding(horizontal = 8.dp)) {
-                SortButton(settings)
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { settings.booksAsList = !settings.booksAsList }) { Text(if (settings.booksAsList) "Show as grid" else "Show as list") }
+            PrimaryTabRow(selectedTabIndex = tab) {
+                listOf("Library", "Bookmarks", "History").forEachIndexed { i, name ->
+                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(name) })
+                }
             }
             library.progress?.let {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
-            if (all != null && books.isEmpty()) {
-                Text(
-                    if (query.isBlank()) "Tap Add to choose EPUB files on your phone. They stay where they are." else "No books match.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(32.dp),
-                )
-            }
-            LazyVerticalGrid(
-                columns = if (settings.booksAsList) GridCells.Fixed(1) else GridCells.Adaptive(104.dp),
-                contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (last != null && query.isBlank()) {
-                    item(key = "continue", span = { GridItemSpan(maxLineSpan) }) {
-                        BookRow(last, library, onOpen) { FilledTonalButton(onClick = { onOpen(last) }) { Text("Continue") } }
-                    }
-                }
-                items(books, key = { it.id }) { book ->
-                    if (settings.booksAsList) BookRow(book, library, onOpen) {} else BookCell(book, library, onOpen)
-                }
+            when (tab) {
+                0 -> BooksTab(all, library, settings, onOpen = { onOpen(it.id, null) })
+                1 -> BookmarksTab(all.orEmpty(), library, onOpen)
+                else -> HistoryTab(all.orEmpty(), library, settings, onOpen)
             }
         }
     }
@@ -218,6 +217,138 @@ private fun LibraryScreen(library: BookLibrary, settings: Settings, onOpen: (Boo
             text = { Text(message) },
             confirmButton = { TextButton(onClick = { library.message = null }) { Text("OK") } },
         )
+    }
+}
+
+/** The books, with [all] null until they have loaded, a search, and filters by status and category. */
+@Composable
+private fun BooksTab(all: List<Book>?, library: BookLibrary, settings: Settings, onOpen: (Book) -> Unit) {
+    val categories by remember { library.shelf.categories() }.collectAsState(emptyList())
+    val links by remember { library.shelf.categoryLinks() }.collectAsState(emptyList())
+    var query by rememberSaveable { mutableStateOf("") }
+    var status by rememberSaveable { mutableStateOf<ReadingStatus?>(null) }
+    var category by rememberSaveable { mutableStateOf<Long?>(null) }
+    // A deleted category filters nothing.
+    val picked = category?.takeIf { id -> categories.any { it.id == id } }
+    var editingCategories by remember { mutableStateOf(false) }
+    var organising by remember { mutableStateOf<Long?>(null) }
+    val words = searchWords(query)
+    val books = sorted(chosen(all.orEmpty(), links, status, picked).filter { matches(words, it.title, it.author) }, settings.bookSort)
+    val everything = query.isBlank() && status == null && picked == null
+    val last = all.orEmpty().filter { it.lastReadAt != null }.maxByOrNull { it.lastReadAt!! }
+
+    Column {
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text("Search by title or author") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(selected = picked == null, onClick = { category = null }, label = { Text("All") })
+            categories.forEach { FilterChip(selected = picked == it.id, onClick = { category = it.id }, label = { Text(it.name) }) }
+            TextButton(onClick = { editingCategories = true }) { Text("Edit categories") }
+        }
+        Row(Modifier.padding(horizontal = 8.dp)) {
+            Picker(settings.bookSort, BookSort.entries, { it.label }) { settings.bookSort = it }
+            Picker(status, listOf(null) + ReadingStatus.entries, { it?.label ?: "Any status" }) { status = it }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { settings.booksAsList = !settings.booksAsList }) { Text(if (settings.booksAsList) "Show as grid" else "Show as list") }
+        }
+        if (all != null && books.isEmpty()) {
+            Text(
+                if (everything) "Tap Add to choose EPUB files on your phone. They stay where they are." else "No books match.",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(32.dp),
+            )
+        }
+        LazyVerticalGrid(
+            columns = if (settings.booksAsList) GridCells.Fixed(1) else GridCells.Adaptive(104.dp),
+            contentPadding = PaddingValues(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (last != null && everything) {
+                item(key = "continue", span = { GridItemSpan(maxLineSpan) }) {
+                    BookRow(last, library, onOpen, onOrganise = { organising = last.id }) { FilledTonalButton(onClick = { onOpen(last) }) { Text("Continue") } }
+                }
+            }
+            items(books, key = { it.id }) { book ->
+                if (settings.booksAsList) BookRow(book, library, onOpen, onOrganise = { organising = book.id }) {} else BookCell(book, library, onOpen, onOrganise = { organising = book.id })
+            }
+        }
+    }
+    if (editingCategories) CategoriesDialog(categories, library, onDismiss = { editingCategories = false })
+    all?.firstOrNull { it.id == organising }?.let { OrganiseDialog(it, categories, links, library, onDismiss = { organising = null }) }
+}
+
+@Composable
+private fun BookmarksTab(books: List<Book>, library: BookLibrary, onOpen: (id: Long, place: String?) -> Unit) {
+    val marks by remember { library.shelf.bookmarks() }.collectAsState(emptyList())
+    val titles = books.associate { it.id to it.title }
+    MarkList(
+        marks,
+        "Pages you bookmark in your books show up here.",
+        onPick = { onOpen(it.bookId, it.place) },
+        onDelete = { library.edit { shelf.deleteMark(it.id) } },
+        titleOf = { listOfNotNull(titles[it.bookId], it.chapter).joinToString(" · ") },
+    )
+}
+
+@Composable
+private fun HistoryTab(books: List<Book>, library: BookLibrary, settings: Settings, onOpen: (id: Long, place: String?) -> Unit) {
+    val visits by remember { library.shelf.history() }.collectAsState(emptyList())
+    val titles = books.associate { it.id to it.title }
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp)) {
+            Text("Record history", modifier = Modifier.padding(end = 12.dp))
+            Switch(checked = settings.bookHistoryEnabled, onCheckedChange = { settings.bookHistoryEnabled = it })
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = { library.edit { shelf.clearHistory() } }, enabled = visits.isNotEmpty()) { Text("Clear history") }
+        }
+        HorizontalDivider()
+        if (visits.isEmpty()) {
+            Text(
+                "Books you read in the last $HISTORY_DAYS days show up here.",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(32.dp),
+            )
+        }
+        LazyColumn {
+            visits.groupBy { it.day }.forEach { (day, read) ->
+                item(key = day) {
+                    Text(
+                        LocalDate.ofEpochDay(day).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+                    )
+                }
+                items(read, key = { "${it.day}:${it.bookId}" }) { visit ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().clickable { onOpen(visit.bookId, visit.place) }.padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(titles[visit.bookId].orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                listOfNotNull(visit.chapter, "${(visit.percent * 100).toInt()}%").joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(onClick = { library.edit { shelf.deleteVisit(visit.bookId, visit.day) } }) {
+                            Icon(painterResource(R.drawable.ic_close), contentDescription = "Remove from history")
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -251,18 +382,19 @@ private fun AddButton(library: BookLibrary) {
     }
 }
 
+/** A button that shows the [picked] one of [options] and opens a menu to change it. */
 @Composable
-private fun SortButton(settings: Settings) {
+private fun <T> Picker(picked: T, options: List<T>, label: (T) -> String, onPick: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }) { Text("${settings.bookSort.label} ▾") }
+        TextButton(onClick = { open = true }) { Text("${label(picked)} ▾") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            BookSort.entries.forEach { sort ->
+            options.forEach { option ->
                 DropdownMenuItem(
-                    text = { Text(sort.label) },
+                    text = { Text(label(option)) },
                     onClick = {
                         open = false
-                        settings.bookSort = sort
+                        onPick(option)
                     },
                 )
             }
@@ -273,20 +405,20 @@ private fun SortButton(settings: Settings) {
 /** A book in the grid. Pressing and holding it shows its menu. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BookCell(book: Book, library: BookLibrary, onOpen: (Book) -> Unit) {
+private fun BookCell(book: Book, library: BookLibrary, onOpen: (Book) -> Unit, onOrganise: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.combinedClickable(onLongClick = { menu = true }, onClick = { onOpen(book) })) {
         Cover(book, library, Modifier.fillMaxWidth())
         Text(book.title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(percentRead(book), style = MaterialTheme.typography.bodySmall)
-        BookMenu(book, library, menu, onClose = { menu = false })
+        BookMenu(book, library, menu, onOrganise, onClose = { menu = false })
     }
 }
 
 /** A book in the list, with [button] at its end. Pressing and holding it shows its menu. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BookRow(book: Book, library: BookLibrary, onOpen: (Book) -> Unit, button: @Composable () -> Unit) {
+private fun BookRow(book: Book, library: BookLibrary, onOpen: (Book) -> Unit, onOrganise: () -> Unit, button: @Composable () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -298,7 +430,7 @@ private fun BookRow(book: Book, library: BookLibrary, onOpen: (Book) -> Unit, bu
             Text(book.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             book.author?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             Text(percentRead(book), style = MaterialTheme.typography.bodySmall)
-            BookMenu(book, library, menu, onClose = { menu = false })
+            BookMenu(book, library, menu, onOrganise, onClose = { menu = false })
         }
         button()
     }
@@ -333,10 +465,17 @@ private const val COVER_SHAPE = 2f / 3f
 private fun decode(cover: File): ImageBitmap? = BitmapFactory.decodeFile(cover.path)?.asImageBitmap()
 
 @Composable
-private fun BookMenu(book: Book, library: BookLibrary, open: Boolean, onClose: () -> Unit) {
+private fun BookMenu(book: Book, library: BookLibrary, open: Boolean, onOrganise: () -> Unit, onClose: () -> Unit) {
     var removing by remember { mutableStateOf(false) }
     val locate = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { library.locate(book, it) } }
     DropdownMenu(expanded = open, onDismissRequest = onClose) {
+        DropdownMenuItem(
+            text = { Text("Status and categories") },
+            onClick = {
+                onClose()
+                onOrganise()
+            },
+        )
         DropdownMenuItem(
             text = { Text("Locate the file") },
             onClick = {
@@ -356,7 +495,7 @@ private fun BookMenu(book: Book, library: BookLibrary, open: Boolean, onClose: (
         AlertDialog(
             onDismissRequest = { removing = false },
             title = { Text("Remove “${book.title}”?") },
-            text = { Text("Your place in it is lost. The EPUB file itself is not deleted.") },
+            text = { Text("Your place, bookmarks and highlights in it are lost. The EPUB file itself is not deleted.") },
             confirmButton = {
                 TextButton(onClick = {
                     removing = false

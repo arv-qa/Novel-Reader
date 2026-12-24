@@ -102,6 +102,7 @@ private class FakeBookDao : BookDao {
     override suspend fun setUri(id: Long, uri: String) = books.replaceAll { if (it.id == id) it.copy(uri = uri) else it }
     override suspend fun savePlace(id: Long, place: String, percent: Float, now: Long) =
         books.replaceAll { if (it.id == id) it.copy(place = place, percent = percent, lastReadAt = now) else it }
+    override suspend fun setStatus(id: Long, status: String) = books.replaceAll { if (it.id == id) it.copy(status = status) else it }
     override suspend fun delete(id: Long) {
         books.removeAll { it.id == id }
     }

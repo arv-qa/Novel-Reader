@@ -10,11 +10,18 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.arvqa.novelreader.data.BookMark
 import org.readium.r2.shared.publication.Link
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.util.Url
@@ -48,12 +55,36 @@ internal fun currentEntry(files: List<Int>, file: Int): Int {
     return files.indexOf(nearest)
 }
 
-/** The contents menu, scrolled to the entry at [current], which is marked. */
+/**
+ * The contents menu, scrolled to the entry at [current], which is marked, with the book's
+ * bookmarks and highlights, its [marks], on tabs beside it.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ContentsSheet(entries: List<ContentsEntry>, current: Int, onPick: (Link) -> Unit, onDismiss: () -> Unit) {
+fun ContentsSheet(
+    entries: List<ContentsEntry>,
+    current: Int,
+    marks: List<BookMark>,
+    onPick: (Link) -> Unit,
+    onPickMark: (BookMark) -> Unit,
+    onDeleteMark: (BookMark) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var tab by remember { mutableIntStateOf(0) }
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Text("Contents", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
+        PrimaryTabRow(selectedTabIndex = tab) {
+            listOf("Contents", "Bookmarks", "Highlights").forEachIndexed { i, name ->
+                Tab(selected = tab == i, onClick = { tab = i }, text = { Text(name) })
+            }
+        }
+        if (tab == 1) {
+            MarkList(marks.filter { it.color == null }, "Pages you bookmark in this book show up here.", onPickMark, onDeleteMark) { it.chapter }
+            return@ModalBottomSheet
+        }
+        if (tab == 2) {
+            MarkList(marks.filter { it.color != null }, "Press and hold text in the book to highlight it.", onPickMark, onDeleteMark) { it.chapter }
+            return@ModalBottomSheet
+        }
         LazyColumn(state = rememberLazyListState(current.coerceAtLeast(0))) {
             itemsIndexed(entries) { i, entry ->
                 Text(
