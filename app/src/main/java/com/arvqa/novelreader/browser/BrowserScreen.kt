@@ -111,11 +111,23 @@ import java.net.URLEncoder
  * middle with the recent sites below it, over the page, which stays loaded underneath.
  * A site opens in the mode last chosen for it with the mode buttons.
  * Each tab has its own WebView; the page area shows the selected tab's.
- * [downloads] is the offline library of whole novels.
+ * [downloads] is the offline library of whole novels. [onBooks] opens the Books section,
+ * which covers this one while [shown] is false. A link in a book opens here through [link],
+ * and [onLinkOpened] is called once it has.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: Settings, downloads: Downloads, modifier: Modifier = Modifier) {
+fun BrowserScreen(
+    filterEngine: FilterEngine?,
+    database: AppDatabase,
+    settings: Settings,
+    downloads: Downloads,
+    shown: Boolean,
+    onBooks: () -> Unit,
+    link: String?,
+    onLinkOpened: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val progress = database.chapterProgress()
     val tabs = remember { Tabs(Tab()) }
     // Android keeps saved state on the phone, so an incognito tab's address is left out of it.
@@ -453,12 +465,17 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
         }
     }
 
-    // Only the selected tab's page runs. The others pause, and all but the most recently
+    LaunchedEffect(link) {
+        newTab(link ?: return@LaunchedEffect)
+        onLinkOpened()
+    }
+
+    // Only the selected tab's page runs, and only while the browser shows. The others pause, and all but the most recently
     // shown are unloaded, to keep memory low on the reference phones.
-    LaunchedEffect(filterEngine, selectedTab) {
+    LaunchedEffect(filterEngine, selectedTab, shown) {
         val engine = filterEngine ?: return@LaunchedEffect
         if (selectedTab.webView == null) createWebView(selectedTab, engine)
-        tabs.recent.forEach { if (it === selectedTab) it.webView?.onResume() else it.webView?.onPause() }
+        tabs.recent.forEach { if (it === selectedTab && shown) it.webView?.onResume() else it.webView?.onPause() }
         tabs.recent.filter { it.webView != null }.drop(MAX_LIVE_TABS).forEach(::unload)
     }
     DisposableEffect(Unit) {
@@ -468,7 +485,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
     // Keeps incognito pages out of the recent apps preview, which also stops screenshots of them.
     // The tabs screen names them too.
     val window = LocalActivity.current?.window
-    val hidden = selectedTab.incognito || (showTabs && tabs.all.any { it.incognito })
+    val hidden = shown && (selectedTab.incognito || (showTabs && tabs.all.any { it.incognito }))
     DisposableEffect(window, hidden) {
         if (hidden) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
@@ -606,6 +623,7 @@ fun BrowserScreen(filterEngine: FilterEngine?, database: AppDatabase, settings: 
                 },
                 onLibrary = { showLibrary = true },
                 onDownloads = { showDownloads = true },
+                onBooks = onBooks,
             )
         }
         if (onHome) {
@@ -924,7 +942,7 @@ private fun MoreMenu(
     }
 }
 
-/** Back, Forward, Bookmark and Library, as in the mockup's Clean Web screen, and Downloads. */
+/** Back, Forward, Bookmark and Library, as in the mockup's Clean Web screen, Downloads and Books. */
 @Composable
 private fun BottomBar(
     canGoBack: Boolean,
@@ -936,6 +954,7 @@ private fun BottomBar(
     onBookmark: () -> Unit,
     onLibrary: () -> Unit,
     onDownloads: () -> Unit,
+    onBooks: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
         IconButton(onClick = onBack, enabled = canGoBack) {
@@ -955,6 +974,9 @@ private fun BottomBar(
         }
         IconButton(onClick = onDownloads) {
             Icon(painterResource(R.drawable.ic_offline_pin), contentDescription = "Downloads")
+        }
+        IconButton(onClick = onBooks) {
+            Icon(painterResource(R.drawable.ic_book), contentDescription = "Books")
         }
     }
 }
