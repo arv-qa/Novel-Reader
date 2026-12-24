@@ -65,7 +65,7 @@
 <main>
 
 <h1>Welcome to NovelReader</h1>
-<p class="lead">NovelReader is a free, ad-free Android browser for reading web novels. Open the chapter you are reading, and NovelReader strips away the ads, pop-ups and clutter so only the story is left. It remembers where you stopped, so you can pick up the next chapter later.</p>
+<p class="lead">NovelReader is a free, ad-free Android browser for reading web novels. Open the chapter you are reading, and NovelReader strips away the ads, pop-ups and clutter so only the story is left. It remembers where you stopped, so you can pick up the next chapter later. It also reads EPUB books, from your phone or from a link, in its own <a href="#books">Books</a> section.</p>
 
 <div class="note">
   <strong>Design previews.</strong> The screenshots below are design previews, so the app on your phone looks a little different. The main difference: Reader Mode also has the ▶ (read aloud) and Aa (text settings) buttons at the top, and the address bar has Refresh and tabs buttons on its right.
@@ -176,6 +176,7 @@
   <tr><td>Bookmark</td><td>Saves the current page. Tap it again to remove the bookmark. A filled icon means the page is saved.</td></tr>
   <tr><td>Library</td><td>Opens your Library, with your novels, bookmarks, history and saved chapters.</td></tr>
   <tr><td>Downloads</td><td>Opens the novels you downloaded, to read them apart from the browser. See <a href="#download">Download a novel to read offline</a>.</td></tr>
+  <tr><td>Books</td><td>Opens the Books section, to read EPUB files. See <a href="#books">Books: read EPUB files</a>.</td></tr>
 </table>
 
 <h2>Tabs</h2>
@@ -230,8 +231,42 @@
 <p>Press and hold a novel, bookmark or history entry to open it in a new tab or an incognito tab. A novel opens in Reader Mode.</p>
 <p>Your place is saved automatically as you scroll in Reader Mode, so you don't need to bookmark chapters to come back to them.</p>
 
+<h2 id="books">Books: read EPUB files</h2>
+<p>Tap the <strong>Books</strong> button in the bottom bar to switch from the browser to your EPUB books. The back arrow at the top, or your phone's Back, returns to the browser with your pages as you left them. The app opens in the section you used last.</p>
+
+<h3>Add books</h3>
+<p>Tap <strong>Add</strong> at the top of Books and choose one of these:</p>
+<ul>
+  <li><strong>Files</strong> picks one or more EPUB files on your phone.</li>
+  <li><strong>Folder</strong> adds every EPUB in a folder and the folders inside it. It is the best choice for many books. Android doesn't let apps have the whole Download folder, so pick a folder inside it or use Files.</li>
+  <li><strong>Link</strong> takes the address of an EPUB file, or its share link from Google Drive, Dropbox or OneDrive. Share the file with <em>Anyone with the link</em> first. If the link opens a web page instead of the book, NovelReader offers to open it in the browser: sign in if the site asks, then tap the site's own Download button.</li>
+</ul>
+<p>There are two more ways in. When a site in the browser downloads an EPUB, NovelReader asks whether to <strong>add it to Books</strong> (not in an incognito tab). And from a file manager or another app, you can open an EPUB with NovelReader or share it to NovelReader.</p>
+<p>Books from your phone are read from where they are; NovelReader doesn't copy them. If a file has moved, NovelReader asks you to choose it again and keeps your place. Copy-protected books can't be opened.</p>
+<p>A book added by a link is downloaded once. These downloads take up at most 500 MB: beyond that, the ones you haven't read for longest are cleared, and a cleared book downloads again when you open it. Press and hold a book and turn on <strong>Keep on phone</strong> so it is never cleared. It is on to begin with for books you download from a site in the browser.</p>
+
+<h3>Your books</h3>
+<ul>
+  <li><strong>Library</strong> shows your books as a grid of covers or a list, with how far you are in each. Search by title or author, sort them, and tap <strong>Continue</strong> to go on with the last one.</li>
+  <li><strong>Categories and status:</strong> tap <strong>Edit categories</strong> to make your own. Press and hold a book, then tap <strong>Status and categories</strong>, to put it in some and to mark it as Reading, Completed, On Hold, Dropped or Plan to Read. Pick a category or a status at the top to show only those books.</li>
+  <li><strong>Bookmarks</strong> lists the pages you bookmarked in all your books, and <strong>History</strong> what you read on each of the last 90 days. Tap one to open the book there.</li>
+  <li><strong>Remove from Books</strong>, when you press and hold a book, takes it out of the library with your place and highlights in it. The file on your phone is not deleted.</li>
+</ul>
+
+<h3>Read a book</h3>
+<ul>
+  <li><strong>Turn pages:</strong> swipe, tap the left or right side of the page, or press a volume key. Tap the middle to show or hide the controls.</li>
+  <li><strong>Move around:</strong> drag the slider at the bottom to go anywhere in the book, then tap <strong>Back to</strong> to return. <strong>Contents</strong> lists the chapters, and your bookmarks and highlights in the book.</li>
+  <li><strong>Text settings:</strong> tap <strong>Aa</strong> for the text size, margins, font, theme and brightness. Under <strong>Page turn</strong>, choose Slide, Curl, which turns the page like paper, or None; or turn on scrolling instead of pages. To change the line spacing and alignment, turn off <strong>Keep the book's own styling</strong>.</li>
+  <li><strong>Bookmark, highlight and note:</strong> tap the bookmark at the top to mark the page. Press and hold text to select it, then pick a colour to highlight it. Tap a highlight to change its colour, write a note or remove it.</li>
+  <li><strong>Search:</strong> tap the magnifying glass to find words in the whole book.</li>
+  <li><strong>Read aloud:</strong> tap <strong>▶</strong> to hear the chapter from the page you are on. It goes on with the screen off and stops at the end of the chapter; pause it from the notification.</li>
+  <li><strong>Pictures:</strong> tap a picture to see it on the whole screen, and pinch to zoom.</li>
+</ul>
+
 <h2>Back up and restore</h2>
-<p>Tap <strong>⋮ &gt; Back up</strong> to save your reading progress, bookmarks, history, highlights, novel statuses and settings as one file, wherever you choose. On a new phone, or after reinstalling, tap <strong>⋮ &gt; Restore from backup</strong> and pick that file. Anything already on the phone keeps whichever copy is newer. Settings include the places you showed Reader Mode on each site. Chapters saved for offline reading and downloaded novels are not in the backup.</p>
+<p>Tap <strong>⋮ &gt; Back up</strong> to save your reading progress, bookmarks, history, highlights, novel statuses, books and settings as one file, wherever you choose. On a new phone, or after reinstalling, tap <strong>⋮ &gt; Restore from backup</strong> and pick that file. Anything already on the phone keeps whichever copy is newer. Settings include the places you showed Reader Mode on each site. Chapters saved for offline reading and downloaded novels are not in the backup.</p>
+<p>For your books, the backup holds the list with your place, bookmarks, highlights, categories and history, but not the EPUB files. After restoring on another phone, add the same files again and each book picks up where you left it. Books added by a link download again when you open them.</p>
 
 <h2 id="updates">Updates and feedback</h2>
 <ul>
@@ -253,6 +288,15 @@
 
 <h2 id="versions">Version history</h2>
 <p>Newest first. Each version installs over the one before and keeps your data.</p>
+
+<h3>6.0.0 (24 December 2026)</h3>
+<ul>
+  <li><strong>Books.</strong> A new section, from the bottom bar, to read EPUB files on your phone, with a library, categories, bookmarks and history. See <a href="#books">Books: read EPUB files</a>.</li>
+  <li><strong>Add books by link</strong> from Google Drive, Dropbox, OneDrive or any address, or from a site's Download button in the browser.</li>
+  <li><strong>An e-reader's controls:</strong> page turns that slide or curl, a slider through the book, contents, text settings, search, highlights with notes, and read aloud.</li>
+  <li><strong>Faster pages</strong> in Normal Web, which no longer loads Clean Web's ad hiding.</li>
+  <li>Backups include your books, without the files. Older versions can't restore a 6.0.0 backup.</li>
+</ul>
 
 <h3>5.0.2 (24 December 2026)</h3>
 <ul>
@@ -371,7 +415,7 @@
 </ul>
 
 <footer>
-  NovelReader is open source under the Apache 2.0 licence. It shows you websites; it does not host or own any of the novels you read.
+  NovelReader is open source under the Apache 2.0 licence. It shows you websites; it does not host or own any of the novels you read. EPUB books are shown with the <a href="https://github.com/readium/kotlin-toolkit">Readium Kotlin toolkit</a>, under the BSD 3-Clause licence.
 </footer>
 
 </main>

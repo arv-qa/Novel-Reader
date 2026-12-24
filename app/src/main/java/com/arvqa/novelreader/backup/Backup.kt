@@ -13,11 +13,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Bumped when the file's layout changes, so an older app can refuse a newer file. */
-const val BACKUP_FORMAT = 2
+const val BACKUP_FORMAT = 3
 
 /**
- * Reading progress, bookmarks, history, highlights, novel statuses and settings as one JSON document. Settings are
- * read on the main thread, so call this from there; the database calls suspend.
+ * Reading progress, bookmarks, history, highlights, novel statuses, books (without their files)
+ * and settings as one JSON document. Settings are read on the main thread, so call this from there; the database calls suspend.
  */
 suspend fun exportBackup(database: AppDatabase, settings: Settings): String {
     val json = JSONObject()
@@ -29,12 +29,14 @@ suspend fun exportBackup(database: AppDatabase, settings: Settings): String {
         .put("history", JSONArray(database.history().all().first().map { it.toJson() }))
         .put("highlights", JSONArray(database.highlights().all().map { it.toJson() }))
         .put("novel_statuses", JSONArray(database.novelStatuses().all().first().map { it.toJson() }))
+        .put("books", JSONArray(savedBooks(database.books(), database.bookShelf()).map { it.toJson() }))
     return json.toString(2)
 }
 
 /**
  * Merges a backup into the app: a chapter, bookmark, history page or novel status already here keeps
- * whichever copy is newer, and a highlight is added unless the same one is here. Throws [IllegalArgumentException] for a file this app can't read.
+ * whichever copy is newer, a highlight is added unless the same one is here,
+ * and books merge as [mergeBook] says. Throws [IllegalArgumentException] for a file this app can't read.
  */
 suspend fun importBackup(database: AppDatabase, settings: Settings, text: String) {
     val json = runCatching { JSONObject(text) }.getOrNull()?.takeIf { it.has("format") }
@@ -72,16 +74,19 @@ suspend fun importBackup(database: AppDatabase, settings: Settings, text: String
         .filter { isNewer(statusesNow[it.siteDomain to it.novelTitle], it.updatedAt) }
         .forEach { statusDao.save(it) }
 
+    json.optJSONArray("books").objects().mapNotNull(::savedBookFrom)
+        .forEach { mergeBook(database.books(), database.bookShelf(), it) }
+
     json.optJSONObject("settings")?.let(settings::restore)
 }
 
 /** Whether a backup's row should replace the one here, last changed at [here] (null when there is none). */
 internal fun isNewer(here: Long?, backup: Long): Boolean = here == null || backup > here
 
-private fun JSONArray?.objects(): List<JSONObject> =
+internal fun JSONArray?.objects(): List<JSONObject> =
     if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
 
-private fun JSONObject.optStringOrNull(name: String): String? = if (isNull(name)) null else getString(name)
+internal fun JSONObject.optStringOrNull(name: String): String? = if (isNull(name)) null else getString(name)
 
 private fun ChapterProgress.toJson() = JSONObject()
     .put("chapter_url", chapterUrl)

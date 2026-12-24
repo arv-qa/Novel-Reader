@@ -77,7 +77,7 @@ fun TextSettingsSheet(settings: Settings, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun <T> Choices(title: String, options: List<T>, selected: T, onSelect: (T) -> Unit, label: (T) -> String) {
+internal fun <T> Choices(title: String, options: List<T>, selected: T, onSelect: (T) -> Unit, label: (T) -> String) {
     Text(title, style = MaterialTheme.typography.titleSmall)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { option ->
@@ -87,7 +87,7 @@ private fun <T> Choices(title: String, options: List<T>, selected: T, onSelect: 
 }
 
 @Composable
-private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(12.dp))
