@@ -32,6 +32,9 @@ enum class SearchEngine(val label: String, val searchUrl: String) {
     Bing("Bing", "https://www.bing.com/search?q="),
 }
 
+/** How a book's pages turn. */
+enum class PageTurn { Slide, Curl, None }
+
 val FONT_SIZES = 14..28 step 2
 val LINE_SPACINGS = listOf(1.3f, 1.6f, 1.9f)
 
@@ -99,6 +102,14 @@ class Settings(context: Context) {
         set(value) {
             keepScreenOnState = value
             prefs.edit().putBoolean(KEEP_SCREEN_ON, value).apply()
+        }
+
+    private var pageTurnState by mutableStateOf(enumOr(prefs.getString(PAGE_TURN, null), PageTurn.Slide))
+    var pageTurn: PageTurn
+        get() = pageTurnState
+        set(value) {
+            pageTurnState = value
+            prefs.edit().putString(PAGE_TURN, value.name).apply()
         }
 
     private var fullScreenState by mutableStateOf(prefs.getBoolean(FULL_SCREEN, false))
@@ -176,6 +187,7 @@ class Settings(context: Context) {
         .put(PAGE_TURNING, pageTurning)
         .put(AUTO_CONTINUE, autoContinue)
         .put(KEEP_SCREEN_ON, keepScreenOn)
+        .put(PAGE_TURN, pageTurn.name)
         .put(FULL_SCREEN, fullScreen)
         .put(DOWNLOAD_ON_WIFI_ONLY, downloadOnWifiOnly)
         .put(HISTORY_ENABLED, historyEnabled)
@@ -192,6 +204,7 @@ class Settings(context: Context) {
         pageTurning = json.optBoolean(PAGE_TURNING, pageTurning)
         autoContinue = json.optBoolean(AUTO_CONTINUE, autoContinue)
         keepScreenOn = json.optBoolean(KEEP_SCREEN_ON, keepScreenOn)
+        pageTurn = enumOr(json.optString(PAGE_TURN), pageTurn)
         fullScreen = json.optBoolean(FULL_SCREEN, fullScreen)
         downloadOnWifiOnly = json.optBoolean(DOWNLOAD_ON_WIFI_ONLY, downloadOnWifiOnly)
         historyEnabled = json.optBoolean(HISTORY_ENABLED, historyEnabled)
@@ -210,6 +223,7 @@ class Settings(context: Context) {
         const val PAGE_TURNING = "page_turning"
         const val AUTO_CONTINUE = "auto_continue"
         const val KEEP_SCREEN_ON = "keep_screen_on"
+        const val PAGE_TURN = "page_turn"
         const val FULL_SCREEN = "full_screen"
         const val DOWNLOAD_ON_WIFI_ONLY = "download_on_wifi_only"
         const val SITE_MODES = "site_modes"

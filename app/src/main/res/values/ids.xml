@@ -1,0 +1,4 @@
+<resources>
+    <!-- Holds the open book's pages, which Readium draws in a Fragment. -->
+    <item name="book_pages" type="id" />
+</resources>
