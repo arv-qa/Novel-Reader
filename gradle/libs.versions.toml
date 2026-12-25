@@ -11,7 +11,7 @@ ksp = "2.3.16"
 room = "2.8.5"
 work = "2.12.0"
 readium = "3.4.0"
-fragment = "1.9.0"
+fragment = "1.9.2"
 desugar = "2.1.5"
 
 [libraries]
